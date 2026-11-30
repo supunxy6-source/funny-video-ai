@@ -68,14 +68,26 @@ SERIES_THEMES = {
     "dad_joke_danger_zone": {
         "name": "Dad Joke Danger Zone",
         "emoji": "😂",
-        "weight": 1.4,  # Strong short-form performer — naturally concise
-        "subreddits": ["dadjokes", "jokes"],
+        "weight": 1.6,  # #1/#2 Shorts performer — quick setup-and-punchline jokes
+        "subreddits": ["dadjokes", "jokes", "cleanjokes", "oneliners", "jokeapi"],
         "hook_templates": [
             "...I bet you cannot hear this without cracking a smile 😂",
             "...this joke had no business being this funny 😂",
         ],
         "hashtag": "#DadJokeDangerZone",
         "tags": ["dad jokes", "best jokes", "funny jokes", "dad joke danger zone"],
+    },
+    "observational_oddities": {
+        "name": "Wait... What?!",
+        "emoji": "🤨",
+        "weight": 1.55,  # Top Shorts performer — relatable observational humor & oddities
+        "subreddits": ["showerthoughts", "clevercomebacks", "brandnewsentence", "funny", "memes"],
+        "hook_templates": [
+            "...once you realize this you cannot unsee it 💀",
+            "...wait why does this make complete sense 😭",
+        ],
+        "hashtag": "#ObservationalComedy",
+        "tags": ["relatable humor", "shower thoughts", "funny observations", "clever comebacks"],
     },
     "made_my_day": {
         "name": "Made My Day",
@@ -235,6 +247,64 @@ TARGET: 20-35 words total across EXACTLY 3 scenes (8-12 seconds).
 CRITICAL: ONLY 3 SCENES. Hook -> Twist/Debate -> Payoff/Loop.
 visual_type: video (stock video footage for maximum engagement)
 
+Respond with ONLY the JSON object, no markdown formatting."""
+
+
+# ═══════════════════════════════════════════════════════════════════════
+# Punchline / Observational Micro-Shorts Prompt (8-12 seconds / 18-32 words)
+# Tailored for quick setup-and-punchline jokes & relatable observations
+# ═══════════════════════════════════════════════════════════════════════
+
+PUNCHLINE_SHORTS_PROMPT = """Write a snappy, high-retention 8-12 SECOND YouTube Micro-Short comedy script (STRICTLY 18-32 WORDS TOTAL) built for a quick setup-and-punchline delivery.
+
+CONTENT / JOKE / OBSERVATION:
+{content_text}
+
+CONTENT TYPE: {content_type}
+
+ALGORITHMIC REQUIREMENTS:
+1. STRICTLY 3 SCENES — Setup Hook (0-2.5s), Misdirection / Beat (2.5-5.5s), Punchline & Loop Bridge (3-4s).
+2. TOTAL WORD COUNT: 18 to 32 words MAXIMUM across the entire script (8-12 seconds total — triggers 150%+ replay retention).
+3. COMEDIC TIMING: Preserve the authentic setup and punchline of the joke/observation. Do NOT invent a fake AITA argument.
+4. GRAMMATICAL LOOP: Scene 3 ends with a punchy connector clause or callback that loops smoothly into Scene 1.
+5. ENGAGEMENT HOOK: Use a quick relatable reaction in Scene 3's text_overlay ("Rate 1-10 😂", "Did you guess it? 👇", "Too real 😭").
+6. TITLE: Must be a 100% COMPLETE sentence/question under 48 characters — NEVER end mid-phrase or on an unfinished adjective.
+
+STRUCTURE (Output as JSON):
+{{
+    "title": "Complete punchy title under 48 chars (e.g. 'Why Astronauts Hate Small Spaceships 😂')",
+    "scenes": [
+        {{
+            "order": 1,
+            "scene_type": "micro_hook",
+            "title": "The Setup Hook",
+            "text": "Deliver the immediate comedic setup in 5-9 words (e.g. 'Did you hear about the claustrophobic astronaut?' or '...once you notice this you cannot unsee it').",
+            "visual_prompt": "Vibrant bright comedy reaction visual directly showing the setup subject in colorful expressive 3D/cinematic style, vertical 9:16, high contrast",
+            "visual_type": "video",
+            "text_overlay": "2-4 word visual scroll-stopper (e.g. 'WAIT FOR IT 💀' -> BANNED, use specific: 'HE SAID WHAT?! 💀', 'READ THIS TWICE 😭', '100% TRUE 💀')"
+        }},
+        {{
+            "order": 2,
+            "scene_type": "micro_escalation",
+            "title": "The Beat / Misdirection",
+            "text": "Quick comedic build-up or relatable reaction raising anticipation before the punchline. (5-10 words, 2-3 seconds)",
+            "visual_prompt": "Expressive humorous close-up visual building comedic tension matching the setup, bright saturated comedy colors, vertical 9:16, dynamic zoom",
+            "visual_type": "video",
+            "text_overlay": "Short curiosity prompt under 5 words (e.g. 'Can you guess why? 🤔', 'Wait for the reason 😭')"
+        }},
+        {{
+            "order": 3,
+            "scene_type": "micro_payoff_loop",
+            "title": "Punchline & Loop",
+            "text": "Deliver the exact punchline cleanly, then add a brief loop bridge (e.g. 'He just needed a little space... and honestly...') (6-13 words, 3-4 seconds)",
+            "visual_prompt": "Burst-out laughing comedic payoff reaction visual matching the punchline, bright colorful lighting, vertical 9:16",
+            "visual_type": "video",
+            "text_overlay": "Comment trigger under 5 words (e.g. 'Did you guess it? 👇', 'Rate this 1-10 😂')"
+        }}
+    ]
+}}
+
+TARGET: 18-32 words total across EXACTLY 3 scenes (8-12 seconds).
 Respond with ONLY the JSON object, no markdown formatting."""
 
 
@@ -563,39 +633,53 @@ Respond with ONLY the JSON object, no markdown formatting."""
 # SEO Prompts — Entertainment/Comedy Optimized
 # ═══════════════════════════════════════════════════════════════════════
 
-ENTERTAINMENT_SEO_TITLE_PROMPT = """Generate 3 YouTube title variants for this comedy video. I will pick the best one.
+ENTERTAINMENT_SEO_TITLE_PROMPT = """Generate 3 YouTube title variants for this comedy Short. I will pick the best one.
 
 Topic: {topic}
 Script Title: {script_title}
 
 VIRAL COMEDY TITLE FORMULAS (2026 FOR YOUTUBE SHORTS):
-- LENGTH RULE (CRITICAL): STRICTLY between 30 and 50 characters (4 to 8 words).
-- Must be a 100% COMPLETE, punchy sentence or phrase with NO hanging prepositions, cut-offs, or ellipsis.
-- Do NOT write long titles — titles over 50 chars get cut off with '...' on mobile screens and kill views.
+- LENGTH RULE (CRITICAL): STRICTLY between 28 and 52 characters (4 to 9 words).
+- MUST BE A 100% COMPLETE, grammatically finished sentence or question — NEVER leave a noun missing (BAD: "Did you hear about the claustrophobic", GOOD: "Did you hear about the astronaut? 💀").
 - Do NOT add #Shorts — the system appends it automatically.
 
 - SPECIFICITY RULE (CRITICAL — THIS IS THE #1 CTR DRIVER):
   * Every title MUST contain at least ONE concrete noun, proper noun, or number.
-  * Concrete = something the viewer can picture (a car, police, a toddler, a whoopee cushion, $10,000).
+  * Concrete = something the viewer can picture (a car, police, a toddler, an astronaut, $10,000).
   * NEVER use titles that are ONLY vague pronouns + adjectives with no concrete anchor.
   * Real channel data proves this:
+    ❌ BAD (chopped): "Did you hear about the claustrophobic" — cut off mid-thought!
     ❌ BAD (0.67% CTR): "Which genius came up with this?" — no concrete image, no reason to click
-    ❌ BAD (0.65% CTR): "Roasting a guy with no arms" — better but still needs sharper framing
-    ✅ GOOD (5.56% CTR): "Austrian police do lost-and-found" — specific, visual, unexpected
-    ✅ GOOD (1.73% CTR): "What's crazy is that it works" — implies a specific thing that works
+    ✅ GOOD (high views): "One of these things is not like the other 💀" — observational curiosity
+    ✅ GOOD (high CTR): "He built a car with two front ends 💀" — specific, visual, complete
 
 - STRICT SAFETY RULES (MANDATORY):
   * NEVER use words related to murder, killing, death, blood, violence, self-harm, sexual content/slang, or illegal acts.
   * Every title must be advertiser-friendly and 100% compliant with YouTube Community Guidelines.
-- Use ONE of these proven high-CTR curiosity formulas (BUT always with a concrete anchor):
-  * SPECIFIC SCENARIO: "He built a car with two front ends 💀", "She called the cops on herself 😂"
-  * CONCRETE DISBELIEF: "A 10-foot whoopee cushion actually works 💀", "Thai insurance ads hit different 😭"
-  * PROPER NOUN + TWIST: "Austrian police found something unexpected 💀", "Florida man outdid himself again 😂"
-  * NUMBER + SURPRISE: "3 seconds changed everything 💀", "He waited 2 years for this revenge 😂"
-- Include at least ONE power word or emotional reaction emoji (😂, 💀, 😭, 🤣).
-- NEVER use generic phrases like "Funny Video" or incomplete fragments like "Did you".
+- Include at least ONE emotional reaction emoji (😂, 💀, 😭, 🤣).
+- NEVER use generic phrases like "Funny Video" or incomplete fragments.
 
-Respond with ONLY 3 title variants, one per line, nothing else."""
+Respond with ONLY 3 complete title variants, one per line, nothing else."""
+
+
+ENTERTAINMENT_REGULAR_TITLE_PROMPT = """Generate 3 high-CTR YouTube title variants for this LONGER comedy storytelling video (16:9).
+
+Topic: {topic}
+Script Title: {script_title}
+
+HIGH-CTR LONG-FORM TITLE RULES (Targets 5-10% Browse/Suggested CTR):
+- LENGTH: Between 42 and 68 characters — punchy, bold, NEVER truncated mid-word.
+- CURIOSITY GAP + CONCRETE VISUAL: Combine a relatable everyday situation or specific person/object with an unexpected twist or emotional payoff.
+- PROVEN HIGH-CTR EXAMPLES:
+  * "I Caught My Neighbor Stealing WiFi So I Did This..."
+  * "He Told Me 'Follow Every Rule' — Big Mistake"
+  * "3 Times Petty Revenge Backfired In The Funniest Way"
+  * "Why You Should NEVER Trust A Quiet Toddler 💀"
+- STRICT SAFETY RULES: No words related to murder, death, violence, self-harm, or NSFW slang.
+- Do NOT include #Shorts.
+- Never write generic clickbait without concrete nouns ("You won't believe this!").
+
+Respond with ONLY 3 complete title variants, one per line, nothing else."""
 
 
 ENTERTAINMENT_SEO_DESCRIPTION_PROMPT = """Generate a YouTube description for this comedy video.
@@ -609,9 +693,9 @@ DESCRIPTION STRUCTURE:
 2. EMPTY LINE
 3. 2-3 sentences describing what's in the video (be genuine and funny, not clickbait)
 4. EMPTY LINE
-5. "😂 New comedy videos daily — Subscribe to Stateside Smiles!"
-6. "👉 Subscribe for daily laughs: https://youtube.com/@Smiles-x4g?sub_confirmation=1"
-7. "💬 Drop your funniest comment below! 👇"
+5. "😂 Subscribe for daily 10-second laughs & stories — new drops every day!"
+6. "👉 Subscribe to Stateside Smiles: https://youtube.com/@Smiles-x4g?sub_confirmation=1"
+7. "💬 Drop your answer below — best comment gets pinned! 👇"
 8. EMPTY LINE
 9. Hashtags: #Shorts #funny #memes #comedy #viral #trending #trynottolaugh #statesidesmiles #[TopicSpecificTag]
 
@@ -621,7 +705,7 @@ RULES:
 - Under 800 characters total
 - Sound genuine and funny, not corporate
 - 2-3 emojis max
-- Include "funny" and "memes" naturally for search
+- Include "funny" and "comedy" naturally for search
 
 Respond with ONLY the description text."""
 

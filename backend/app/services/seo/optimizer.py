@@ -33,6 +33,7 @@ from app.services.scriptwriter.prompts import (
 )
 from app.services.scriptwriter.entertainment_prompts import (
     ENTERTAINMENT_SEO_TITLE_PROMPT,
+    ENTERTAINMENT_REGULAR_TITLE_PROMPT,
     ENTERTAINMENT_SEO_DESCRIPTION_PROMPT,
     ENTERTAINMENT_SEO_TAGS_PROMPT,
 )
@@ -111,8 +112,8 @@ class SEOOptimizer:
         category = "Comedy" if content_mode == "entertainment" else script.get("category", "News")
         is_regular = video_format == "regular"
 
-        # Generate SEO title — now generates 3 variants and picks the best
-        seo_title = await self._generate_title(topic, script_title)
+        # Generate SEO title — now generates 3 variants and picks the best (format-aware)
+        seo_title = await self._generate_title(topic, script_title, video_format=video_format)
 
         # Generate chapters from scenes
         chapters = self._generate_chapters(scenes)
@@ -259,7 +260,7 @@ class SEOOptimizer:
         logger.info(f"🔍 SEO optimized ({format_label}): '{result['title']}' ({len(tags)} tags)")
         return result
 
-    async def _generate_title(self, topic: str, script_title: str) -> str:
+    async def _generate_title(self, topic: str, script_title: str, video_format: str = "shorts") -> str:
         """Generate an SEO-optimized video title.
         
         Generates 3 variants, scores them for CTR + specificity,
@@ -267,18 +268,25 @@ class SEOOptimizer:
         regenerates with a "sharpen this title" pass.
         """
         content_mode = getattr(settings, "content_mode", "entertainment")
+        is_regular = video_format == "regular"
         try:
             if content_mode == "entertainment":
-                prompt = ENTERTAINMENT_SEO_TITLE_PROMPT.format(
-                    topic=topic,
-                    script_title=script_title,
-                )
+                if is_regular:
+                    prompt = ENTERTAINMENT_REGULAR_TITLE_PROMPT.format(
+                        topic=topic,
+                        script_title=script_title,
+                    )
+                else:
+                    prompt = ENTERTAINMENT_SEO_TITLE_PROMPT.format(
+                        topic=topic,
+                        script_title=script_title,
+                    )
             else:
                 prompt = SEO_TITLE_PROMPT.format(
                     topic=topic,
                     script_title=script_title,
                 )
-            response = await self.llm.generate(prompt, max_tokens=300, temperature=1.1)
+            response = await self.llm.generate(prompt, max_tokens=300, temperature=0.95)
             
             # Parse multiple title variants from the response
             variants = [
@@ -317,16 +325,17 @@ class SEOOptimizer:
             if best_score < 0.55 and content_mode == "entertainment":
                 logger.info(f"⚠️ Title scored {best_score:.3f} (below 0.55) — triggering specificity refinement")
                 try:
+                    max_chars_hint = 68 if is_regular else 50
                     sharpen_prompt = (
-                        f"This YouTube Shorts title is too VAGUE and will get low click-through rate:\n"
+                        f"This YouTube title is too VAGUE and will get low click-through rate:\n"
                         f"Title: \"{best_title}\"\n"
                         f"Topic: {topic}\n\n"
-                        f"REWRITE it to be SPECIFIC. Add a concrete noun, a number, or a specific scenario.\n"
+                        f"REWRITE it to be SPECIFIC and COMPLETE. Add a concrete noun, a number, or a specific scenario.\n"
                         f"Examples of BAD → GOOD rewrites:\n"
                         f"  BAD: 'Which genius came up with this?' → GOOD: 'He built a car with two front ends 💀'\n"
-                        f"  BAD: 'Wait till the end' → GOOD: 'She called the cops on herself 😂'\n"
+                        f"  BAD: 'Did you hear about the claustrophobic' → GOOD: 'Did you hear about the astronaut? 💀'\n"
                         f"  BAD: 'Nobody expected this' → GOOD: 'Austrian police do lost-and-found 💀'\n\n"
-                        f"Output ONLY the improved title (under 50 chars), nothing else."
+                        f"Output ONLY the improved complete title (under {max_chars_hint} chars), nothing else."
                     )
                     refined = await self.llm.generate(sharpen_prompt, max_tokens=80, temperature=0.9)
                     refined = refined.strip().strip('"\'')
@@ -517,7 +526,7 @@ class SEOOptimizer:
                     f"🔥 {debate_q}\n\n"
                     f"💬 Drop your honest thoughts below — best reply gets pinned! 📌\n"
                     f"❤️ LIKE if this made you smile\n"
-                    f"🔔 Subscribe for daily laughs: https://youtube.com/@Smiles-x4g?sub_confirmation=1"
+                    f"🔔 New 10-sec punchlines daily — Subscribe so you don't miss tomorrow's! 👉 https://youtube.com/@Smiles-x4g?sub_confirmation=1"
                 )
         except Exception as e:
             logger.debug(f"LLM pinned comment generation fallback: {e}")
@@ -547,7 +556,7 @@ class SEOOptimizer:
                 f"🔥 {debate_hook}\n\n"
                 f"💬 Drop your comment below — best one gets pinned! 📌\n"
                 f"❤️ LIKE if this made your day better\n"
-                f"🔔 Subscribe for daily laughs: https://youtube.com/@Smiles-x4g?sub_confirmation=1"
+                f"🔔 New 10-sec punchlines daily — Subscribe so you don't miss tomorrow's! 👉 https://youtube.com/@Smiles-x4g?sub_confirmation=1"
             )
         else:
             news_debates = [
@@ -605,6 +614,7 @@ def format_shorts_title(raw_title: str, max_base_len: int = 70) -> str:
     Ensures:
     - Sensitive/policy-flagged words are sanitized
     - Never abruptly cuts off mid-sentence or on trailing prepositions/conjunctions/pronouns
+    - Preserves terminal '?' / '!' so questions & punchlines stay complete
     - Prevents broken 2-word fragments like 'Did you #Shorts'
     - Appends '#Shorts'
     """
@@ -612,22 +622,26 @@ def format_shorts_title(raw_title: str, max_base_len: int = 70) -> str:
     clean = _sanitize_policy_words(clean)
     # Strip any existing #shorts tag (case-insensitive)
     clean_no_tag = re.sub(r'#shorts\b', '', clean, flags=re.IGNORECASE).strip()
-    clean_no_tag = clean_no_tag.rstrip(",.-:;?! ")
+    clean_no_tag = clean_no_tag.rstrip(",.-:; ")
     
     # If already within length, use it directly
     if len(clean_no_tag) <= max_base_len:
         safe_base = clean_no_tag
     else:
-        # Check if title has natural separator clauses (e.g. "Hook: Setup" or "Punchline — Extra")
-        clause_match = re.split(r'\s*[:—–|]\s*', clean_no_tag)
-        if len(clause_match) > 1:
-            first_clause = clause_match[0].strip()
-            if 20 <= len(first_clause) <= max_base_len and len(first_clause.split()) >= 3:
-                safe_base = first_clause
+        # Prefer splitting at sentence end (? or !) or clause separators before slicing
+        sentence_parts = re.split(r'(?<=[?!])\s+', clean_no_tag)
+        if len(sentence_parts) > 1 and 16 <= len(sentence_parts[0].strip()) <= max_base_len:
+            safe_base = sentence_parts[0].strip()
+        else:
+            clause_match = re.split(r'\s*[:—–|]\s*', clean_no_tag)
+            if len(clause_match) > 1:
+                first_clause = clause_match[0].strip()
+                if 20 <= len(first_clause) <= max_base_len and len(first_clause.split()) >= 3:
+                    safe_base = first_clause
+                else:
+                    safe_base = _truncate_at_word_boundary(clean_no_tag, max_base_len)
             else:
                 safe_base = _truncate_at_word_boundary(clean_no_tag, max_base_len)
-        else:
-            safe_base = _truncate_at_word_boundary(clean_no_tag, max_base_len)
 
     # Avoid ending on incomplete filler words, prepositions, conjunctions, pronouns, or hanging verbs
     bad_endings = {
@@ -647,12 +661,11 @@ def format_shorts_title(raw_title: str, max_base_len: int = 70) -> str:
 
     # Guard against broken/empty short fragments like "Did you" or "What a"
     if len(words) < 3 or len(safe_base) < 16:
-        # If trimming ruined the title, try the first 45 chars of clean_no_tag or a punchy hook
-        fallback = _truncate_at_word_boundary(clean_no_tag, 45)
+        fallback = _truncate_at_word_boundary(clean_no_tag, max_base_len)
         if len(fallback.split()) >= 3 and len(fallback) >= 16:
             safe_base = fallback
         else:
-            safe_base = f"{clean_no_tag[:40]} 💀" if len(clean_no_tag) >= 10 else "Wait Till The End 💀"
+            safe_base = f"{clean_no_tag[:max_base_len]} 💀" if len(clean_no_tag) >= 10 else "Wait Till The End 💀"
 
     return f"{safe_base} #Shorts"
 

@@ -297,6 +297,7 @@ class ScriptWriter:
         from app.services.scriptwriter.entertainment_prompts import (
             STORY_SYSTEM_PROMPT,
             MICRO_SHORTS_PROMPT,
+            PUNCHLINE_SHORTS_PROMPT,
             STORY_SHORTS_PROMPT,
             STORY_REGULAR_PROMPT,
             ENTERTAINMENT_SYSTEM_PROMPT,
@@ -312,6 +313,34 @@ class ScriptWriter:
         # Build content text for the prompt
         content_text = self._format_entertainment_content(articles)
         content_type = self._determine_content_type(articles)
+
+        # Extract subreddit/source metadata from keywords JSON if present
+        source_sub = ""
+        source_name = ""
+        kw_ctype = ""
+        first_article = articles[0]
+        keywords_str = first_article.get("keywords", "")
+        if keywords_str and isinstance(keywords_str, str):
+            try:
+                kw = json.loads(keywords_str)
+                source_sub = (kw.get("subreddit") or "").strip()
+                source_name = (kw.get("source") or "").strip().lower()
+                kw_ctype = (kw.get("content_type") or "").strip().lower()
+            except (json.JSONDecodeError, TypeError):
+                pass
+        if not source_sub:
+            source_sub = (first_article.get("subreddit") or "").strip()
+        if not source_sub and first_article.get("url"):
+            sub_match = re.search(r'/r/([^/]+)', first_article.get("url", ""), re.IGNORECASE)
+            if sub_match:
+                source_sub = sub_match.group(1)
+
+        if kw_ctype in ("joke", "observational") and content_type in ("general", "comedy", "entertainment"):
+            content_type = kw_ctype
+        elif source_sub.lower() in {"dadjokes", "jokes", "cleanjokes", "oneliners"} or source_name == "jokeapi":
+            content_type = "joke"
+        elif source_sub.lower() in {"showerthoughts", "clevercomebacks", "brandnewsentence"}:
+            content_type = "observational"
 
         # Determine video format (Shorts vs Regular)
         video_format = story.get("video_format", "shorts")
@@ -332,11 +361,25 @@ class ScriptWriter:
             logger.info(f"🎲 Mixed mode selected style: {meme_style}")
 
         is_story_mode = (meme_style == "story" or content_type == "story")
+        is_punchline_content = content_type in ("joke", "observational") or source_sub.lower() in {
+            "dadjokes", "jokes", "cleanjokes", "oneliners",
+            "showerthoughts", "clevercomebacks", "brandnewsentence",
+        }
 
         if video_format == "regular":
-            # Regular (long-form) videos always use REGULAR_VIDEO_PROMPT
+            if is_story_mode and not is_punchline_content:
+                system_prompt = STORY_SYSTEM_PROMPT
+                prompt = STORY_REGULAR_PROMPT.format(content_text=content_text)
+            else:
+                system_prompt = ENTERTAINMENT_SYSTEM_PROMPT
+                prompt = REGULAR_VIDEO_PROMPT.format(content_text=content_text)
+        elif is_punchline_content and shorts_duration_mode == "micro":
+            # Setup-and-punchline jokes & observational oddities get dedicated comedic timing prompt
             system_prompt = ENTERTAINMENT_SYSTEM_PROMPT
-            prompt = REGULAR_VIDEO_PROMPT.format(content_text=content_text)
+            prompt = PUNCHLINE_SHORTS_PROMPT.format(
+                content_text=content_text,
+                content_type=content_type,
+            )
         elif is_story_mode:
             system_prompt = STORY_SYSTEM_PROMPT
             if shorts_duration_mode == "micro":
@@ -433,24 +476,18 @@ class ScriptWriter:
                     logger.info(f"🔄 Loop validation: {loop_result['issues']}")
 
         # ── Inject Series Branding ──
-        # Determine series from source subreddit for recurring branded content
+        # Determine series from source subreddit / content_type for recurring branded content
         series_info = None
         if articles:
-            source_sub = ""
-            first_article = articles[0]
-            # Try to get subreddit from keywords JSON
-            keywords_str = first_article.get("keywords", "")
-            if keywords_str and isinstance(keywords_str, str):
-                try:
-                    kw = json.loads(keywords_str)
-                    source_sub = kw.get("subreddit", "")
-                except (json.JSONDecodeError, TypeError):
-                    pass
-            if not source_sub:
-                source_sub = first_article.get("subreddit", "")
-            if source_sub:
-                from app.services.scriptwriter.entertainment_prompts import get_series_for_subreddit
-                series_info = get_series_for_subreddit(source_sub)
+            from app.services.scriptwriter.entertainment_prompts import get_series_for_subreddit
+            lookup_key = source_sub or ("jokeapi" if content_type == "joke" else "") or (
+                "showerthoughts" if content_type == "observational" else ""
+            )
+            if lookup_key:
+                series_info = get_series_for_subreddit(lookup_key)
+
+        if series_info:
+            script_data["series_info"] = series_info
 
         # Calculate metrics
         full_text = " ".join(s["text"] for s in script_data.get("scenes", []))
@@ -518,7 +555,15 @@ class ScriptWriter:
             first_title = articles[0].get("headline", articles[0].get("title", ""))
             if first_title:
                 clean = sanitize_title(first_title)
-                title = clean[:42].rsplit(" ", 1)[0] if len(clean) > 42 else clean
+                # Keep full sentence/question if under 62 chars instead of chopping mid-phrase at 42
+                if len(clean) <= 62:
+                    title = clean
+                else:
+                    first_sentence = re.split(r'(?<=[?!.])\s+', clean)[0].strip()
+                    if 16 <= len(first_sentence) <= 62:
+                        title = first_sentence
+                    else:
+                        title = clean[:62].rsplit(" ", 1)[0]
 
         shorts_duration_mode = getattr(settings, "shorts_duration_mode", "micro")
         if shorts_duration_mode == "micro":
@@ -769,6 +814,7 @@ async def generate_script_for_story(story: dict) -> int:
                 scene_type=scene_data.get("scene_type", "narration"),
                 title=scene_data.get("title", ""),
                 text=scene_text,
+                text_overlay=(scene_data.get("text_overlay") or "")[:255] or None,
                 visual_prompt=scene_data.get("visual_prompt"),
                 visual_type=scene_data.get("visual_type", "image"),
                 word_count=len(scene_text.split()),

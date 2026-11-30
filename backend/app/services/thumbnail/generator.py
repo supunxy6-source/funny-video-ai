@@ -16,7 +16,8 @@ import uuid
 from pathlib import Path
 from typing import Optional
 
-from PIL import Image, ImageDraw, ImageFont
+import re
+from PIL import Image, ImageDraw, ImageEnhance, ImageFont
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -27,6 +28,7 @@ from app.models.video import Video
 from app.models.thumbnail import Thumbnail
 from app.services.visuals.image_generator import ImageGenerator
 from app.services.scriptwriter.prompts import THUMBNAIL_PROMPT_TEMPLATE
+from app.services.scriptwriter.entertainment_prompts import ENTERTAINMENT_THUMBNAIL_PROMPT
 
 logger = logging.getLogger(__name__)
 
@@ -52,19 +54,35 @@ class ThumbnailGenerator:
         self.output_dir.mkdir(parents=True, exist_ok=True)
 
     async def generate_variants(
-        self, topic: str, title: str, num_variants: int = NUM_VARIANTS, video_format: str = "shorts"
+        self,
+        topic: str,
+        title: str,
+        num_variants: int = NUM_VARIANTS,
+        video_format: str = "shorts",
+        hook_text: str = None,
     ) -> list[dict]:
-        """Generate multiple thumbnail variants and score them."""
+        """Generate multiple high-CTR thumbnail variants and score them."""
         variants = []
         target_aspect = "16:9" if video_format == "regular" else "9:16"
+        aspect_desc = "16:9 horizontal widescreen" if video_format == "regular" else "9:16 vertical"
+        mode = getattr(settings, "content_mode", "entertainment")
+
+        # Distill a punchy 2-4 word visual hook distinct from the full title
+        visual_hook = (hook_text or "").strip() or self._extract_thumbnail_hook(title, topic)
 
         for i in range(num_variants):
             prompt_suffix = [
-                "Hilarious expressive close-up with vivid vibrant colors and comical disbelief",
-                "Wide-angle chaotic funny scene with clear comedic action and high contrast",
-                "Priceless funny reaction with exaggerated facial expression and bright punchy lighting",
+                "Hilarious expressive close-up with vivid vibrant colors, high-key studio lighting, and comical disbelief",
+                "Wide-angle chaotic funny scene with clear visual punchline and bold contrast",
+                "Priceless funny reaction with exaggerated facial expression and bright neon comedy pop lighting",
             ]
-            prompt = THUMBNAIL_PROMPT_TEMPLATE.format(topic=topic)
+            if mode == "entertainment":
+                prompt = ENTERTAINMENT_THUMBNAIL_PROMPT.format(
+                    topic=topic,
+                    aspect_ratio=aspect_desc,
+                )
+            else:
+                prompt = THUMBNAIL_PROMPT_TEMPLATE.format(topic=topic)
             if i < len(prompt_suffix):
                 prompt += f"\nStyle variation: {prompt_suffix[i]}"
 
@@ -72,18 +90,20 @@ class ThumbnailGenerator:
             image_path = await self.image_gen.generate_image(
                 prompt=prompt,
                 aspect_ratio=target_aspect,
-                title=title,
+                title=visual_hook,
                 search_keywords=topic,
             )
 
             if image_path:
-                # Select badge style based on variant
                 badge_style = BADGE_STYLES[i % len(BADGE_STYLES)]
-                
-                # Add aggressive text overlay with badges
-                final_path = self._add_text_overlay(image_path, title, badge_style, video_format=video_format)
+                final_path = self._add_text_overlay(
+                    image_path,
+                    title,
+                    badge_style,
+                    video_format=video_format,
+                    hook_text=visual_hook,
+                )
                 if final_path:
-                    # Score the thumbnail with enhanced heuristic
                     score = self._predict_ctr(title, i, badge_style)
                     variants.append({
                         "file_path": final_path,
@@ -96,28 +116,67 @@ class ThumbnailGenerator:
 
         logger.info(
             f"🖼️ Generated {len(variants)} thumbnail variants ({target_aspect}) "
-            f"(best CTR: {variants[0]['predicted_ctr']:.3f})"
+            f"(best CTR: {variants[0]['predicted_ctr']:.3f}, hook='{visual_hook}')"
             if variants else "No thumbnails generated"
         )
 
         return variants
 
+    def _extract_thumbnail_hook(self, title: str, topic: str = "") -> str:
+        """Distill a punchy 2-4 word visual thumbnail hook distinct from the full title.
+
+        Repeating a full 8-word title inside the thumbnail shrinks font size and lowers CTR.
+        High-CTR thumbnails pair a 2-4 word emotional trigger with an expressive visual.
+        """
+        raw = re.sub(r'#shorts\b', '', (title or topic or ""), flags=re.IGNORECASE).strip()
+        raw_lower = raw.lower()
+
+        if any(w in raw_lower for w in ["revenge", "karma", "petty", "fired", "quit", "boss"]):
+            return "INSTANT KARMA 💀"
+        if any(w in raw_lower for w in ["regret", "mistake", "ruined", "wrong", "caught"]):
+            return "BIG MISTAKE 💀"
+        if any(w in raw_lower for w in ["astronaut", "joke", "pun", "laugh", "smile"]):
+            return "WAIT FOR IT 😂"
+        if any(w in raw_lower for w in ["wife", "husband", "toddler", "baby", "kid", "mom", "dad"]):
+            return "SO REAL 😭"
+        if "?" in raw:
+            # Grab the core 3-4 words before '?' for tight mobile legibility
+            words = re.sub(r'[^\w\s?]', '', raw).split()
+            short = " ".join(words[-3:]) if len(words) >= 4 else " ".join(words)
+            return f"{short.upper()}?!"[:22]
+
+        words = [w for w in re.sub(r'[^\w\s]', '', raw).split() if len(w) > 1]
+        if len(words) >= 3:
+            return (" ".join(words[:3]) + " 💀").upper()
+        return "NO WAY 💀"
+
     def _add_text_overlay(
-        self, image_path: str, title: str, badge_style: dict = None, video_format: str = "shorts"
+        self,
+        image_path: str,
+        title: str,
+        badge_style: dict = None,
+        video_format: str = "shorts",
+        hook_text: str = None,
     ) -> Optional[str]:
-        """Add high-CTR text overlay with urgency badges to thumbnail image."""
+        """Add high-CTR contrast enhancement, clean badge, and bold 2-4 word hook text."""
         try:
             import textwrap
 
             is_regular = video_format == "regular"
-            thumb_w = 1920 if is_regular else THUMB_WIDTH
-            thumb_h = 1080 if is_regular else THUMB_HEIGHT
+            thumb_w = 1280 if is_regular else THUMB_WIDTH
+            thumb_h = 720 if is_regular else THUMB_HEIGHT
 
             img = Image.open(image_path).convert("RGB")
             img = img.resize((thumb_w, thumb_h), Image.LANCZOS)
 
-            # Use a bold system font (fallback to default)
+            # Boost color vibrancy and contrast so thumbnail pops at small feed sizes
+            img = ImageEnhance.Color(img).enhance(1.22)
+            img = ImageEnhance.Contrast(img).enhance(1.12)
+
             font_names = [
+                "impact.ttf",
+                "Impact.ttf",
+                "C:\\Windows\\Fonts\\impact.ttf",
                 "arialbd.ttf",
                 "DejaVuSans-Bold.ttf",
                 "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
@@ -125,98 +184,108 @@ class ThumbnailGenerator:
             ]
             font = None
             font_badge = None
-            font_small = None
+            main_sz = 112 if is_regular else 118
+            badge_sz = 34 if is_regular else 40
             for fn in font_names:
                 try:
-                    font = ImageFont.truetype(fn, 96)  # Larger title text
-                    font_badge = ImageFont.truetype(fn, 40)  # Badge text
-                    font_small = ImageFont.truetype(fn, 34)
+                    font = ImageFont.truetype(fn, main_sz)
+                    font_badge = ImageFont.truetype(fn, badge_sz)
                     break
                 except Exception:
                     continue
             if font is None:
                 font = ImageFont.load_default()
                 font_badge = font
-                font_small = font
 
-            # === DARK VIGNETTE OVERLAY (draws eye to center) ===
+            # Subtle bottom gradient ONLY in lower 28% for text contrast (keeps upper subject bright!)
             vignette = Image.new("RGBA", (thumb_w, thumb_h), (0, 0, 0, 0))
             vignette_draw = ImageDraw.Draw(vignette)
-            # Top vignette
-            top_vig = 180 if is_regular else 300
-            for y in range(0, top_vig):
-                alpha = int(120 * (1 - y / top_vig))
-                vignette_draw.line([(0, y), (thumb_w, y)], fill=(0, 0, 0, alpha))
-            # Bottom heavy gradient overlay
-            gradient_start = thumb_h - (450 if is_regular else 750)
+            gradient_start = int(thumb_h * 0.68)
             for y in range(gradient_start, thumb_h):
-                alpha = int(230 * (y - gradient_start) / (thumb_h - gradient_start))
+                alpha = int(175 * (y - gradient_start) / max(1, thumb_h - gradient_start))
                 vignette_draw.line([(0, y), (thumb_w, y)], fill=(0, 0, 0, alpha))
 
             img = img.convert("RGBA")
             img = Image.alpha_composite(img, vignette)
             draw = ImageDraw.Draw(img)
 
-            # === RED URGENCY BADGE (top area) ===
+            # === HIGH-CONTRAST BADGE (top-left for 16:9, top-center for 9:16) ===
             if badge_style:
                 badge_text = badge_style["text"]
                 badge_bg = badge_style["bg"]
                 badge_border = badge_style["border"]
-                badge_y = 40 if is_regular else 120
-                badge_w = 420
-                badge_h = 65
-                badge_x = (thumb_w - badge_w) // 2
-                
-                # Badge shadow
+                badge_w = 340 if is_regular else 420
+                badge_h = 56 if is_regular else 66
+                badge_x = 36 if is_regular else (thumb_w - badge_w) // 2
+                badge_y = 32 if is_regular else 110
+
                 draw.rounded_rectangle(
                     [(badge_x + 3, badge_y + 3), (badge_x + badge_w + 3, badge_y + badge_h + 3)],
-                    radius=16, fill=(0, 0, 0, 160)
+                    radius=14, fill=(0, 0, 0, 160),
                 )
-                # Badge background
                 draw.rounded_rectangle(
                     [(badge_x, badge_y), (badge_x + badge_w, badge_y + badge_h)],
-                    radius=16, fill=(*badge_bg, 245), outline=(*badge_border, 255), width=3
+                    radius=14, fill=(*badge_bg, 245), outline=(*badge_border, 255), width=3,
                 )
-                # Badge text
                 draw.text(
-                    (thumb_w // 2, badge_y + 14),
-                    badge_text, font=font_badge, fill=(255, 255, 255, 255), anchor="mt"
+                    (badge_x + badge_w // 2, badge_y + badge_h // 2),
+                    badge_text, font=font_badge, fill=(255, 255, 255, 255), anchor="mm",
                 )
 
-            # === MAIN TITLE TEXT (large, bold, with heavy stroke) ===
-            clean_title = title.strip() or "Funniest Thing Today"
-            # Remove #Shorts from thumbnail text (visual noise)
-            clean_title = clean_title.replace("#Shorts", "").replace("#shorts", "").strip()
-            
-            wrap_width = 28 if is_regular else 16
-            lines = textwrap.wrap(clean_title, width=wrap_width)[:(3 if is_regular else 4)]
-            start_y = thumb_h - (320 if is_regular else 520)
-            line_spacing = 95 if is_regular else 120
+            # === BIG 2-4 WORD HOOK TEXT (high-visibility yellow/white alternating with thick stroke) ===
+            display_hook = (hook_text or "").strip() or self._extract_thumbnail_hook(title)
+            wrap_width = 18 if is_regular else 15
+            lines = textwrap.wrap(display_hook, width=wrap_width)[:2]
+            if not lines:
+                lines = [display_hook]
+
+            # Shrink font slightly if any wrapped line is wider than canvas safe width
+            max_allowed_w = thumb_w - 80
+            cur_font = font
+            cur_sz = main_sz
+            while cur_sz > 56:
+                too_wide = False
+                for line in lines:
+                    try:
+                        lb = draw.textbbox((0, 0), line, font=cur_font)
+                        if (lb[2] - lb[0]) > max_allowed_w:
+                            too_wide = True
+                            break
+                    except Exception:
+                        break
+                if not too_wide:
+                    break
+                cur_sz -= 8
+                for fn in font_names:
+                    try:
+                        cur_font = ImageFont.truetype(fn, cur_sz)
+                        break
+                    except Exception:
+                        continue
+
+            line_spacing = int(cur_sz * 1.08)
+            total_text_h = len(lines) * line_spacing
+            bottom_pad = 45 if is_regular else 180
+            start_y = thumb_h - bottom_pad - total_text_h
+
             for i, line in enumerate(lines):
                 cur_y = start_y + i * line_spacing
-                # Heavy text stroke outline for readability
+                fill_color = (255, 215, 0, 255) if i == 0 else (255, 255, 255, 255)
+                # Drop shadow
+                draw.text(
+                    (thumb_w // 2 + 5, cur_y + 5),
+                    line, font=cur_font, fill=(0, 0, 0, 210), anchor="mt",
+                )
+                # Bold text with heavy black outline
                 draw.text(
                     (thumb_w // 2, cur_y),
                     line,
-                    font=font,
-                    fill=(255, 255, 255, 255),
-                    stroke_width=8,
+                    font=cur_font,
+                    fill=fill_color,
+                    stroke_width=9,
                     stroke_fill=(0, 0, 0, 255),
                     anchor="mt",
                 )
-
-            # === BOTTOM ENGAGEMENT BAR ===
-            bar_y = thumb_h - (70 if is_regular else 100)
-            bar_h = 45 if is_regular else 55
-            draw.rounded_rectangle(
-                [(40, bar_y), (thumb_w - 40, bar_y + bar_h)],
-                radius=12, fill=(0, 0, 0, 180)
-            )
-            draw.text(
-                (thumb_w // 2, bar_y + 8),
-                "😂 STATESIDE SMILES • DAILY LAUGHS",
-                font=font_small, fill=(255, 255, 255, 220), anchor="mt"
-            )
 
             # Save
             file_name = f"thumb_{uuid.uuid4().hex}.jpg"

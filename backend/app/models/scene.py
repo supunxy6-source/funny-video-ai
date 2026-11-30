@@ -17,6 +17,7 @@ class Scene(TimestampMixin, Base):
     )  # hook, intro, narration, facts, context, impact, conclusion, cta
     title: Mapped[str] = mapped_column(String(255), nullable=False, default="")
     text: Mapped[str] = mapped_column(Text, nullable=False)  # Narration text for this scene
+    text_overlay: Mapped[str | None] = mapped_column(String(255), nullable=True)  # On-screen hook / pattern-interrupt text
     visual_prompt: Mapped[str | None] = mapped_column(Text, nullable=True)  # Prompt for image/video generation
     visual_type: Mapped[str] = mapped_column(
         String(50), nullable=False, default="image"

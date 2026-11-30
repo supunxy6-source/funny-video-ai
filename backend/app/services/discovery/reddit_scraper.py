@@ -24,16 +24,15 @@ except Exception:
 logger = logging.getLogger(__name__)
 
 # Default comedy & narrative subreddits to scrape
-# Prioritize STORY-HEAVY subs that produce narration-friendly Shorts content.
-# Image-only subs (r/funny, r/memes, r/wholesomememes, r/MadeMeSmile) removed — they don't translate to narrated Shorts.
+# Blend punchline/observational comedy (top Shorts performers) with conflict stories.
 DEFAULT_SUBREDDITS = [
-    # Tier 1: Best for narrated comedy Shorts (conflict-driven stories)
-    "pettyrevenge", "ProRevenge", "nuclearrevenge",
-    "MaliciousCompliance", "AmItheAsshole",
+    # Tier 1: Top Shorts performers — punchline jokes & relatable observational humor
+    "dadjokes", "jokes", "Showerthoughts", "clevercomebacks", "BrandNewSentence",
+    # Tier 2: Conflict-driven storytelling Shorts & regular videos
+    "pettyrevenge", "ProRevenge", "MaliciousCompliance", "AmItheAsshole",
     "tifu", "IDontWorkHereLady", "ChoosingBeggars",
-    # Tier 2: Good story/joke content
+    # Tier 3: Variety
     "EntitledParents", "confession", "AskReddit",
-    "dadjokes", "jokes",
 ]
 
 # Subreddits that require substantial body text for good narration
@@ -44,20 +43,27 @@ STORY_SUBREDDITS = {
     "entitledparents", "confession",
 }
 
+# Punchline / observational subreddits — short 1-2 line setups & punchlines perform best on 8-12s Shorts
+PUNCHLINE_SUBREDDITS = {
+    "dadjokes", "jokes", "cleanjokes", "oneliners",
+    "showerthoughts", "clevercomebacks", "brandnewsentence",
+}
+
 # Minimum body length (chars) for story subreddits — short posts make bad narrated Shorts
 MIN_STORY_BODY_LENGTH = 150
 
 # Engagement signal words in titles — proxy for virality when real scores unavailable (RSS)
 VIRALITY_SIGNAL_WORDS = {
-    "tier1": [  # High-engagement signals (debate bait, emotional hooks)
+    "tier1": [  # High-engagement signals (debate bait, setup-punchline hooks, emotional triggers)
         "aita", "am i the", "who was wrong", "is this petty", "revenge",
         "entitled", "karen", "boss", "fired", "quit", "caught",
         "never again", "worst", "best", "insane", "unbelievable",
+        "did you hear", "why do", "what do you call", "one of these",
     ],
     "tier2": [  # Medium-engagement signals
         "neighbor", "roommate", "coworker", "teacher", "customer",
         "wedding", "family", "parents", "friend", "ex",
-        "finally", "update", "part 2", "aftermath",
+        "finally", "update", "part 2", "aftermath", "wife", "husband", "toddler",
     ],
 }
 
@@ -207,8 +213,10 @@ def _calculate_rss_virality(title: str, body: str, subreddit: str) -> dict:
     elif body_len > 150:
         base_score += 50
 
-    # Story subreddit bonus (these produce the best narrated Shorts)
-    if subreddit in STORY_SUBREDDITS:
+    # Story subreddit bonus (long-form narration) vs Punchline/observational bonus (8-12s Shorts top performers)
+    if subreddit in PUNCHLINE_SUBREDDITS:
+        base_score += 220
+    elif subreddit in STORY_SUBREDDITS:
         base_score += 150
 
     # Exclamation / emotional punctuation boost
@@ -235,10 +243,18 @@ class RedditScraper:
         self._seen_ids: set[str] = set()
 
     def _get_subreddits(self) -> list[str]:
-        """Get list of subreddits from settings or use defaults."""
+        """Get list of subreddits from settings, always ensuring top punchline/observational subs are included."""
         configured = getattr(settings, "reddit_subreddits", "") if settings else ""
         if configured:
-            return [s.strip() for s in configured.split(",") if s.strip()]
+            subs = [s.strip() for s in configured.split(",") if s.strip()]
+            existing_lower = {s.lower() for s in subs}
+            # Ensure top-performing setup-punchline & observational subs are blended in
+            # even when production secrets only list older story subreddits.
+            for core_sub in ("dadjokes", "jokes", "Showerthoughts"):
+                if core_sub.lower() not in existing_lower:
+                    subs.append(core_sub)
+                    existing_lower.add(core_sub.lower())
+            return subs
         return DEFAULT_SUBREDDITS
 
     async def fetch_trending_posts(
@@ -355,11 +371,13 @@ class RedditScraper:
 
                     post_id = getattr(entry, "id", "") or getattr(entry, "link", "")
 
-                    # Determine content type: story, joke, or image
+                    # Determine content type: story, joke, observational, or image
                     if image_url:
                         content_type = "image"
-                    elif sub_lower in ["jokes", "dadjokes", "cleanjokes"]:
+                    elif sub_lower in ["jokes", "dadjokes", "cleanjokes", "oneliners"]:
                         content_type = "joke"
+                    elif sub_lower in ["showerthoughts", "clevercomebacks", "brandnewsentence"]:
+                        content_type = "observational"
                     elif sub_lower in STORY_SUBREDDITS or sub_lower in ["askreddit", "stories"]:
                         content_type = "story"
                     elif len(clean_body) > 120:

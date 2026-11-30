@@ -108,20 +108,20 @@ class ImageGenerator:
 
         # 2. If an authentic news article image URL is provided, try downloading it
         if article_image_url and article_image_url.startswith(("http://", "https://")):
-            art_path = await self._download_article_image(article_image_url)
+            art_path = await self._download_article_image(article_image_url, aspect_ratio=aspect_ratio)
             if art_path:
                 return art_path
 
         # 3. Try Free AI Image Generation via Pollinations AI (FLUX / Turbo)
-        clean_prompt = self._enhance_news_prompt(prompt, title)
-        pollinations_path = await self._try_pollinations(clean_prompt)
+        clean_prompt = self._enhance_news_prompt(prompt, title, aspect_ratio=aspect_ratio)
+        pollinations_path = await self._try_pollinations(clean_prompt, aspect_ratio=aspect_ratio)
         if pollinations_path:
             return pollinations_path
 
-        # 4. Try Authentic News Photo Retrieval via Wikimedia Commons
+        # 4. Try Authentic Photo Retrieval via Wikimedia Commons
         search_query = search_keywords or _clean_search_keywords(title or prompt)
         if search_query:
-            wiki_path = await self._try_wikimedia_image(search_query)
+            wiki_path = await self._try_wikimedia_image(search_query, aspect_ratio=aspect_ratio)
             if wiki_path:
                 return wiki_path
 
@@ -133,42 +133,63 @@ class ImageGenerator:
 
         # 6. Try OpenAI DALL-E if valid OpenAI key exists
         if settings.openai_api_key and settings.openai_api_key.startswith("sk-") and len(settings.openai_api_key) > 20:
-            openai_path = await self._try_openai(clean_prompt)
+            openai_path = await self._try_openai(clean_prompt, aspect_ratio=aspect_ratio)
             if openai_path:
                 return openai_path
 
-        # 7. Final bulletproof fallback: Broadcast-grade editorial graphic card
-        logger.info(f"🎨 Generating editorial news visual card for: {title or prompt[:60]}")
-        return self._generate_editorial_graphic_card(title or search_query, prompt)
+        # 7. Final bulletproof fallback: Vibrant comedy card (entertainment) or editorial news card
+        logger.info(f"🎨 Generating fallback graphic card ({aspect_ratio}) for: {title or prompt[:60]}")
+        return self._generate_editorial_graphic_card(title or search_query, prompt, aspect_ratio=aspect_ratio)
 
-    def _enhance_news_prompt(self, base_prompt: str, title: str = "") -> str:
-        """Create a vivid, photojournalistic prompt optimized for vertical 9:16 AI image models."""
+    def _get_target_size(self, aspect_ratio: str = "9:16") -> tuple[int, int]:
+        """Return (width, height) pixels for the requested aspect ratio."""
+        if aspect_ratio == "16:9":
+            return (1280, 720)
+        return (1080, 1920)
+
+    def _enhance_news_prompt(self, base_prompt: str, title: str = "", aspect_ratio: str = "9:16") -> str:
+        """Create a vivid prompt optimized for the active content mode and aspect ratio."""
         core = base_prompt.strip()
+        mode = getattr(settings, "content_mode", "entertainment")
+        orientation_hint = (
+            "wide 16:9 landscape composition" if aspect_ratio == "16:9"
+            else "vertical 9:16 YouTube Shorts composition"
+        )
+
+        if mode == "entertainment":
+            if not core or len(core) < 10:
+                core = f"Hilarious colorful comedy scene depicting {title.strip()}"
+            return (
+                f"{core}, vivid hyper-saturated colors, expressive comedy visual, "
+                f"bright studio lighting, crisp detail, {orientation_hint}, 4k quality"
+            )
+
         if not core or len(core) < 10:
             core = f"Breaking news photojournalism coverage of {title.strip()}"
 
-        # Ensure photojournalism style tags
+        # Ensure photojournalism style tags for news mode
         if "photo" not in core.lower() and "journalism" not in core.lower():
             core = f"Authentic editorial photojournalism coverage of {core}"
 
         return (
             f"{core}, award-winning press photograph, natural lighting, "
-            f"sharp focus, vertical 9:16 YouTube Shorts composition, 4k quality"
+            f"sharp focus, {orientation_hint}, 4k quality"
         )
 
-    async def _try_pollinations(self, prompt: str) -> Optional[str]:
-        """Generate high-res AI news image using Pollinations AI in vertical 9:16 format."""
+    async def _try_pollinations(self, prompt: str, aspect_ratio: str = "9:16") -> Optional[str]:
+        """Generate high-res AI image using Pollinations AI in the requested aspect ratio."""
         models = ["flux", "turbo"]
         seed = random.randint(1000, 999999)
+        target_w, target_h = self._get_target_size(aspect_ratio)
 
         for model_name in models:
             try:
                 encoded = urllib.parse.quote(prompt[:350])
                 url = (
                     f"https://image.pollinations.ai/prompt/{encoded}"
-                    f"?width=1080&height=1920&model={model_name}&nologo=true&seed={seed}"
+                    f"?width={target_w}&height={target_h}&model={model_name}&nologo=true&seed={seed}"
                 )
-                logger.info(f"🎨 Generating AI image via Pollinations ({model_name} 1080x1920)...")
+                logger.info(f"🎨 Generating AI image via Pollinations ({model_name} {target_w}x{target_h})...")
 
                 async with httpx.AsyncClient(timeout=45.0, follow_redirects=True) as http:
                     response = await http.get(
@@ -181,16 +202,16 @@ class ImageGenerator:
                         img = Image.open(io.BytesIO(response.content))
                         img.verify()
 
-                        # Re-open and save as 1080x1920 JPEG
+                        # Re-open and save at exact target dimensions
                         img = Image.open(io.BytesIO(response.content)).convert("RGB")
-                        if img.size != (1080, 1920):
-                            img = img.resize((1080, 1920), Image.LANCZOS)
+                        if img.size != (target_w, target_h):
+                            img = img.resize((target_w, target_h), Image.LANCZOS)
 
-                        file_name = f"ai_news_{uuid.uuid4().hex}.jpg"
+                        file_name = f"ai_img_{uuid.uuid4().hex}.jpg"
                         file_path = self.output_dir / file_name
                         img.save(str(file_path), "JPEG", quality=92)
 
-                        logger.info(f"✅ AI News Image generated successfully: {file_path}")
+                        logger.info(f"✅ AI Image generated successfully ({target_w}x{target_h}): {file_path}")
                         return str(file_path)
 
             except Exception as e:
@@ -199,14 +220,17 @@ class ImageGenerator:
 
         return None
 
-    async def _try_wikimedia_image(self, query: str) -> Optional[str]:
-        """Search Wikimedia Commons for authentic editorial news photos matching query."""
+    async def _try_wikimedia_image(self, query: str, aspect_ratio: str = "9:16") -> Optional[str]:
+        """Search Wikimedia Commons for authentic photos matching query."""
         try:
             clean_q = _clean_search_keywords(query)
             if not clean_q or len(clean_q) < 3:
                 return None
 
-            logger.info(f"🔍 Searching Wikimedia Commons for news photo: '{clean_q}'")
+            target_w, target_h = self._get_target_size(aspect_ratio)
+            target_ratio = target_w / target_h
+
+            logger.info(f"🔍 Searching Wikimedia Commons for photo: '{clean_q}'")
             api_url = (
                 "https://commons.wikimedia.org/w/api.php"
                 "?action=query&generator=search"
@@ -218,7 +242,7 @@ class ImageGenerator:
             async with httpx.AsyncClient(timeout=15.0, follow_redirects=True) as http:
                 resp = await http.get(
                     api_url,
-                    headers={"User-Agent": "AINewsStudio/2.0 (contact@ainewsstudio.com)"},
+                    headers={"User-Agent": "StatesideSmiles/2.0 (contact@statesidesmiles.com)"},
                 )
                 if resp.status_code != 200:
                     return None
@@ -248,37 +272,36 @@ class ImageGenerator:
                         if w < 400 or h < 300:
                             continue
 
-                        # Crop and resize to 9:16 (1080x1920)
-                        target_ratio = 9 / 16
+                        # Crop and resize to target aspect ratio
                         current_ratio = w / h
                         if current_ratio > target_ratio:
-                            # Too wide: crop sides
                             new_w = int(h * target_ratio)
                             offset = (w - new_w) // 2
                             img = img.crop((offset, 0, offset + new_w, h))
                         else:
-                            # Too tall: crop top/bottom
                             new_h = int(w / target_ratio)
                             offset = (h - new_h) // 2
                             img = img.crop((0, offset, w, offset + new_h))
 
-                        img = img.resize((1080, 1920), Image.LANCZOS)
+                        img = img.resize((target_w, target_h), Image.LANCZOS)
 
                         file_name = f"editorial_{uuid.uuid4().hex}.jpg"
                         file_path = self.output_dir / file_name
                         img.save(str(file_path), "JPEG", quality=92)
 
-                        logger.info(f"✅ Authentic news photo retrieved: {file_path}")
+                        logger.info(f"✅ Photo retrieved ({target_w}x{target_h}): {file_path}")
                         return str(file_path)
 
         except Exception as e:
-            logger.warning(f"Wikimedia news photo search failed for '{query}': {e}")
+            logger.warning(f"Wikimedia photo search failed for '{query}': {e}")
 
         return None
 
-    async def _download_article_image(self, image_url: str) -> Optional[str]:
+    async def _download_article_image(self, image_url: str, aspect_ratio: str = "9:16") -> Optional[str]:
         """Download and prepare an image from the source article."""
         try:
+            target_w, target_h = self._get_target_size(aspect_ratio)
+            target_ratio = target_w / target_h
             async with httpx.AsyncClient(timeout=20.0, follow_redirects=True) as http:
                 resp = await http.get(
                     image_url,
@@ -288,8 +311,6 @@ class ImageGenerator:
                     img = Image.open(io.BytesIO(resp.content)).convert("RGB")
                     w, h = img.size
                     if w >= 300 and h >= 300:
-                        # Crop to 9:16 and resize
-                        target_ratio = 9 / 16
                         current_ratio = w / h
                         if current_ratio > target_ratio:
                             new_w = int(h * target_ratio)
@@ -300,11 +321,11 @@ class ImageGenerator:
                             offset = (h - new_h) // 2
                             img = img.crop((0, offset, w, offset + new_h))
 
-                        img = img.resize((1080, 1920), Image.LANCZOS)
+                        img = img.resize((target_w, target_h), Image.LANCZOS)
                         file_name = f"article_img_{uuid.uuid4().hex}.jpg"
                         file_path = self.output_dir / file_name
                         img.save(str(file_path), "JPEG", quality=92)
-                        logger.info(f"✅ Source article image downloaded: {file_path}")
+                        logger.info(f"✅ Source article image downloaded ({target_w}x{target_h}): {file_path}")
                         return str(file_path)
 
         except Exception as e:
@@ -354,15 +375,16 @@ class ImageGenerator:
 
         return None
 
-    async def _try_openai(self, prompt: str) -> Optional[str]:
+    async def _try_openai(self, prompt: str, aspect_ratio: str = "9:16") -> Optional[str]:
         """Generate image via OpenAI DALL-E 3 if configured."""
         try:
             from openai import AsyncOpenAI
             client = AsyncOpenAI(api_key=settings.openai_api_key)
+            size = "1792x1024" if aspect_ratio == "16:9" else "1024x1792"
             response = await client.images.generate(
                 model="dall-e-3",
                 prompt=prompt[:950],
-                size="1792x1024",
+                size=size,
                 quality="standard",
                 n=1,
             )
@@ -423,15 +445,21 @@ class ImageGenerator:
 
         return None
 
-    def _generate_editorial_graphic_card(self, title: str, prompt: str = "") -> str:
+    def _generate_editorial_graphic_card(
+        self, title: str, prompt: str = "", aspect_ratio: str = "9:16"
+    ) -> str:
         """
-        Generate a broadcast-grade visual infographic news graphic (PIL offline fallback).
-        Never dumps raw prompt text. Displays polished headline typography and news visual motifs.
+        Generate a vibrant comedy card (in entertainment mode) or broadcast news card
+        (in news mode) as offline fallback. Adapts cleanly to 9:16 or 16:9.
         """
+        mode = getattr(settings, "content_mode", "entertainment")
+        if mode == "entertainment":
+            return self._generate_comedy_graphic_card(title, prompt, aspect_ratio=aspect_ratio)
+
         file_name = f"editorial_card_{uuid.uuid4().hex}.jpg"
         file_path = self.output_dir / file_name
 
-        width, height = 1080, 1920
+        width, height = self._get_target_size(aspect_ratio)
         img = Image.new("RGB", (width, height), color=(6, 12, 24))
         draw = ImageDraw.Draw(img)
 
@@ -453,9 +481,10 @@ class ImageGenerator:
         draw.rectangle([(0, 0), (width, 10)], fill=(0, 229, 255))
         draw.rectangle([(0, height - 10), (width, height)], fill=(0, 229, 255))
 
-        # 4. Central Visual Studio Card (Vertical 9:16 proportion)
-        card_x1, card_y1 = 60, 280
-        card_x2, card_y2 = width - 60, height - 400
+        # 4. Central Visual Studio Card
+        is_wide = width > height
+        card_x1, card_y1 = (80, 90) if is_wide else (60, 280)
+        card_x2, card_y2 = (width - 80, height - 90) if is_wide else (width - 60, height - 400)
         draw.rounded_rectangle(
             [(card_x1, card_y1), (card_x2, card_y2)],
             radius=24,
@@ -465,7 +494,6 @@ class ImageGenerator:
         )
         draw.rectangle([(card_x1, card_y1), (card_x2, card_y1 + 10)], fill=(0, 229, 255))
 
-        # Helper font loader
         def _get_font(sz, bold=True):
             names = [
                 "arialbd.ttf" if bold else "arial.ttf",
@@ -481,47 +509,122 @@ class ImageGenerator:
                     continue
             return ImageFont.load_default()
 
-        # 5. Badge: "SPECIAL NEWS REPORT"
-        draw.rounded_rectangle([(card_x1 + 40, card_y1 + 50), (card_x1 + 340, card_y1 + 110)], radius=12, fill=(0, 180, 216))
-        draw.text((card_x1 + 60, card_y1 + 64), "SPECIAL REPORT", font=_get_font(28, bold=True), fill=(255, 255, 255))
+        draw.rounded_rectangle([(card_x1 + 40, card_y1 + 40), (card_x1 + 340, card_y1 + 100)], radius=12, fill=(0, 180, 216))
+        draw.text((card_x1 + 60, card_y1 + 54), "SPECIAL REPORT", font=_get_font(28, bold=True), fill=(255, 255, 255))
 
-        # 6. Headline Typography (Clean, readable topic title for vertical display)
         display_title = title.strip() if title and title.strip() else _clean_search_keywords(prompt)
         if not display_title:
             display_title = "Global News In-Depth Report"
 
         font_headline = _get_font(52, bold=True)
         import textwrap
-        wrapped_lines = textwrap.wrap(display_title, width=26)[:4]
+        wrapped_lines = textwrap.wrap(display_title, width=36 if is_wide else 26)[:4]
 
         for idx, line in enumerate(wrapped_lines):
             draw.text(
-                (card_x1 + 40, card_y1 + 160 + idx * 75),
+                (card_x1 + 40, card_y1 + 140 + idx * 72),
                 line,
                 font=font_headline,
                 fill=(255, 255, 255),
             )
 
-        # 7. Decorative Visual Audio Wave / Live Monitor Graphic
         import math
         wave_y = card_y2 - 60
         for x_step in range(card_x1 + 40, card_x2 - 40, 14):
             bar_h = int(16 + 26 * math.sin((x_step - card_x1) * 0.04))
             draw.line([(x_step, wave_y - bar_h), (x_step, wave_y + bar_h)], fill=(0, 229, 255), width=5)
 
-        # 8. Live Status Pill
         font_status = _get_font(22, bold=False)
-        mode = getattr(settings, "content_mode", "entertainment")
-        status_text = "😄 STATESIDE SMILES • VIRAL COMEDY & MEMES" if mode == "entertainment" else "● VERIFIED JOURNALISTIC COVERAGE & FIELD REPORTS"
+        status_text = "● VERIFIED JOURNALISTIC COVERAGE & FIELD REPORTS"
         draw.text(
-            (card_x1 + 40, card_y2 - 130),
+            (card_x1 + 40, card_y2 - 120),
             status_text,
             font=font_status,
-            fill=(245, 158, 11) if mode == "entertainment" else (176, 190, 197),
+            fill=(176, 190, 197),
         )
 
         img.save(str(file_path), "JPEG", quality=92)
-        logger.info(f"🖼️ Saved broadcast graphic card: {file_path}")
+        logger.info(f"🖼️ Saved broadcast graphic card ({width}x{height}): {file_path}")
+        return str(file_path)
+
+    def _generate_comedy_graphic_card(
+        self, title: str, prompt: str = "", aspect_ratio: str = "9:16"
+    ) -> str:
+        """
+        Generate a bright, vibrant, high-contrast comedy background card when external
+        image providers are unavailable (never looks like dark serious news).
+        """
+        file_name = f"comedy_card_{uuid.uuid4().hex}.jpg"
+        file_path = self.output_dir / file_name
+
+        width, height = self._get_target_size(aspect_ratio)
+        palettes = [
+            ((124, 58, 237), (236, 72, 153)),   # Purple -> Hot Pink
+            ((245, 158, 11), (239, 68, 68)),    # Amber -> Red
+            ((16, 185, 129), (59, 130, 246)),   # Emerald -> Blue
+            ((249, 115, 22), (219, 39, 119)),   # Orange -> Pink
+        ]
+        c1, c2 = random.choice(palettes)
+
+        img = Image.new("RGB", (width, height))
+        draw = ImageDraw.Draw(img)
+
+        for y in range(height):
+            ratio = y / height
+            r = int(c1[0] + (c2[0] - c1[0]) * ratio)
+            g = int(c1[1] + (c2[1] - c1[1]) * ratio)
+            b = int(c1[2] + (c2[2] - c1[2]) * ratio)
+            draw.line([(0, y), (width, y)], fill=(r, g, b))
+
+        # Subtle radial highlight circles for visual pop instead of boring grid lines
+        overlay = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+        odraw = ImageDraw.Draw(overlay)
+        odraw.ellipse(
+            [(-width // 4, -height // 6), (width + width // 4, height // 2)],
+            fill=(255, 255, 255, 32),
+        )
+        odraw.ellipse(
+            [(width // 6, height // 2), (width + width // 3, height + height // 5)],
+            fill=(0, 0, 0, 45),
+        )
+        img = Image.alpha_composite(img.convert("RGBA"), overlay).convert("RGB")
+        draw = ImageDraw.Draw(img)
+
+        def _get_font(sz, bold=True):
+            names = [
+                "arialbd.ttf" if bold else "arial.ttf",
+                "DejaVuSans-Bold.ttf" if bold else "DejaVuSans.ttf",
+                "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+                "C:\\Windows\\Fonts\\arialbd.ttf" if bold else "C:\\Windows\\Fonts\\arial.ttf",
+            ]
+            for n in names:
+                try:
+                    return ImageFont.truetype(n, sz)
+                except Exception:
+                    continue
+            return ImageFont.load_default()
+
+        display_title = (title or "").strip() or _clean_search_keywords(prompt) or "Stateside Smiles"
+        import textwrap
+        is_wide = width > height
+        lines = textwrap.wrap(display_title, width=28 if is_wide else 18)[:3]
+        font_main = _get_font(74 if is_wide else 68, bold=True)
+        line_h = 88 if is_wide else 82
+        start_y = (height - len(lines) * line_h) // 2
+
+        for idx, line in enumerate(lines):
+            draw.text(
+                (width // 2, start_y + idx * line_h),
+                line,
+                font=font_main,
+                fill=(255, 255, 255),
+                stroke_width=6,
+                stroke_fill=(0, 0, 0),
+                anchor="mt",
+            )
+
+        img.save(str(file_path), "JPEG", quality=92)
+        logger.info(f"😂 Saved vibrant comedy fallback card ({width}x{height}): {file_path}")
         return str(file_path)
 
 
@@ -560,9 +663,11 @@ async def generate_scene_images(script_id: int) -> list[str]:
         scenes = result.scalars().all()
 
         mode = getattr(settings, "content_mode", "entertainment")
+        is_regular = getattr(script, "video_format", "") == "regular" if script else False
+        target_aspect = "16:9" if is_regular else "9:16"
         for idx, scene in enumerate(scenes):
             if mode == "entertainment":
-                default_prompt = f"Vibrant hilarious comedy meme visual of {scene.title or (script.title if script else 'funny viral moments')}, colorful and eye-catching"
+                default_prompt = f"Vibrant hilarious comedy visual of {scene.title or (script.title if script else 'funny viral moments')}, colorful and eye-catching"
             else:
                 default_prompt = f"Editorial news photography of {scene.title or (script.title if script else 'breaking news')}"
             prompt = scene.visual_prompt or default_prompt
@@ -578,7 +683,7 @@ async def generate_scene_images(script_id: int) -> list[str]:
             logger.info(f"🎬 Processing visual for Scene {scene.order} ({scene.scene_type}): {clean_title[:50]}...")
             image_path = await generator.generate_image(
                 prompt=prompt,
-                aspect_ratio="16:9",
+                aspect_ratio=target_aspect,
                 title=clean_title,
                 search_keywords=search_kw,
                 visual_type=scene.visual_type or "image",

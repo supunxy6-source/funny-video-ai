@@ -201,6 +201,7 @@ async def verify_top_stories(ranked_clusters: list[dict]) -> list[dict]:
                     "published_at": a.published_at,
                     "url": a.url,
                     "image_url": a.image_url,
+                    "keywords": a.keywords,
                 }
                 for a in articles
             ]

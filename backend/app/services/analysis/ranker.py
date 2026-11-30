@@ -65,14 +65,16 @@ COMEDY_VIRAL_KEYWORDS = {
         "hilarious", "instant regret", "wait for it", "try not to laugh",
         "caught on camera", "gone wrong", "unexpected", "epic fail",
         "impossible", "genius", "chaos", "worst mistake", "unbelievable",
+        "did you hear", "one of these", "plot twist", "what do you call",
     ],
     "tier2": [
         "meme", "relatable", "funny", "cat", "dog", "prank", "joke",
         "crying laughing", "wild", "crazy", "insane", "awkward", "clueless",
+        "wife", "husband", "toddler", "kid", "neighbor", "boss", "why do",
     ],
     "tier3": [
         "secret", "hack", "trick", "watch till end", "who did this",
-        "what happened", "actually", "why", "how",
+        "what happened", "actually", "why", "how", "shower",
     ],
 }
 
@@ -189,8 +191,16 @@ class StoryRanker:
                             sub = kw_data.get("subreddit")
                             if sub:
                                 subreddits_found.add(sub.lower())
+                            src = kw_data.get("source", "").lower()
+                            ctype = kw_data.get("content_type", "").lower()
+                            if src == "jokeapi" or ctype == "joke":
+                                subreddits_found.add("jokeapi")
+                            elif ctype == "observational":
+                                subreddits_found.add("showerthoughts")
                         except Exception:
                             pass
+                    if a.get("category", "").lower() == "joke":
+                        subreddits_found.add("jokeapi")
                     url_str = a.get("url") or ""
                     sub_match = re.search(r'/r/([^/]+)', url_str, re.IGNORECASE)
                     if sub_match:
@@ -287,7 +297,20 @@ class StoryRanker:
         # Number presence in headlines (numbers boost engagement)
         if any(re.search(r'\d', a.get("headline", "")) for a in articles):
             score += 0.05
-        
+
+        # Setup-and-punchline / observational comedy boost (proven top performers)
+        if content_mode == "entertainment":
+            if "?" in top_headline:
+                score += 0.08  # Question setups drive curiosity & completion
+            for a in articles:
+                kw_str = a.get("keywords") or ""
+                if isinstance(kw_str, str) and (
+                    '"content_type": "joke"' in kw_str
+                    or '"content_type": "observational"' in kw_str
+                ):
+                    score += 0.12
+                    break
+
         return min(max(score, 0.0), 1.0)
 
         

@@ -125,14 +125,14 @@ LOWER_THIRD = {
 
 # ── Caption Settings (Burned-in Kinetic Captions) ──────
 CAPTION_CONFIG = {
-    "font_size": 65,
+    "font_size": 68,
     "font_color": "#FFFFFF",
     "highlight_color": "#FFD700",   # Gold highlight
     "stroke_color": "#000000",
-    "stroke_width": 4,
+    "stroke_width": 5,
     "bg_color": None,               # Stroke-only style
-    "position_y": 960,
-    "max_words_per_line": 4,
+    "position_y": 940,
+    "max_words_per_line": 3,
     "animation": "word_by_word",
     "shadow_offset": 3,
 }
@@ -161,23 +161,23 @@ MEME_OVERLAY_CONFIG = {
     "bottom_margin": 50,
 }
 
-# ── Subscribe CTA Overlay (Mid-video — 40-60% of duration) ───
-# Moved from end-of-video to mid-video because Shorts viewers swipe
-# before the end (20-37% "Stayed to Watch" rate). Mid-video placement
-# ensures the CTA is actually seen by most viewers.
+# ── Subscribe CTA Overlay (Safe-zone placement above YouTube mobile UI) ───
+# Placed at y=1480 (440px from bottom on 1080x1920) so it sits cleanly ABOVE
+# YouTube Shorts' bottom channel/Subscribe UI bar and stays visible for 2.5s
+# right at the payoff/laugh moment.
 SUBSCRIBE_OVERLAY_CONFIG = {
-    "text": "😂 Subscribe for more!",  # Series-aware CTA set dynamically
+    "text": "😂 Subscribe to Stateside Smiles! 👇",  # Series-aware CTA set dynamically
     "font_size": 36,
     "font_color": "#FFFFFF",
-    "bg_color": "#EC4899DD",       # Hot pink, semi-transparent
-    "border_radius": 20,
-    "position_y_offset": 200,      # From bottom
+    "bg_color": "#EC4899EE",       # Hot pink, high-visibility
+    "border_radius": 22,
+    "position_y_offset": 440,      # Above YouTube Shorts bottom UI overlay (y=1480 on 1920px)
     "padding_x": 36,
-    "padding_y": 12,
-    "duration": 0.8,               # Ultra-brief flash — viewers register but don't get interrupted
-    "fade_in": 0.2,
-    "placement": "mid_video",       # 'mid_video' = 40-60%, 'end' = last N seconds
-    "mid_video_ratio": 0.5,        # Show at 50% of total duration
+    "padding_y": 14,
+    "duration": 2.5,               # Readable 2.5s window right as punchline lands
+    "fade_in": 0.15,
+    "placement": "mid_video",       # Shown at payoff ratio
+    "mid_video_ratio": 0.65,        # Show at 65% of total duration (near payoff)
 }
 
 # ── Series Pill Overlay (Top of screen, first 4 seconds) ──
@@ -188,11 +188,11 @@ SERIES_PILL_CONFIG = {
     "font_color": "#FFFFFF",
     "bg_color": "#7C3AEDDD",       # Purple, semi-transparent
     "border_radius": 16,
-    "position_y": 80,              # Near top (below status bar safe zone)
+    "position_y": 110,             # Below phone status bar safe zone
     "padding_x": 24,
     "padding_y": 10,
-    "duration": 4.0,               # Show for first 4 seconds
-    "fade_in": 0.3,
+    "duration": 3.5,               # Show for first 3.5 seconds
+    "fade_in": 0.2,
 }
 
 # ── Intro/Outro (REMOVED — every second is content) ───
@@ -204,13 +204,13 @@ OUTRO_DURATION = 0.0
 # Designed to be visible even at thumbnail size in the Shorts feed
 # to stop the scroll before the viewer's thumb completes the swipe.
 HOOK_FRAME_CONFIG = {
-    "font_size": 80,              # Much larger than text_overlay (48px)
+    "font_size": 76,              # Bold & legible without overflowing mobile screen
     "font_color": "#FFFFFF",
-    "bg_color": "#FF1744DD",      # Vivid red, semi-transparent — proven scroll-stopper
+    "bg_color": "#FF1744EE",      # Vivid red — proven scroll-stopper
     "border_radius": 20,
-    "position_y": 350,            # Upper-third — first place eyes land on 9:16
-    "padding_x": 40,
-    "padding_y": 20,
-    "duration": 1.5,              # Only first 1.5 seconds
+    "position_y": 320,            # Upper-third — first place eyes land on 9:16
+    "padding_x": 38,
+    "padding_y": 18,
+    "duration": 1.6,              # First 1.6 seconds
     "start_time": 0.0,            # Frame 0 — no delay
 }

@@ -146,6 +146,37 @@ class YouTubeUploader:
             logger.error(f"❌ Failed to set thumbnail: {e}")
             return False
 
+    def get_or_create_playlist(self, playlist_title: str, description: str = "") -> Optional[str]:
+        """Find an existing channel playlist by title or create it for binge-watching."""
+        try:
+            res = self.youtube.playlists().list(
+                part="snippet",
+                mine=True,
+                maxResults=25,
+            ).execute()
+            for item in res.get("items", []):
+                if item.get("snippet", {}).get("title", "").strip().lower() == playlist_title.strip().lower():
+                    return item["id"]
+
+            created = self.youtube.playlists().insert(
+                part="snippet,status",
+                body={
+                    "snippet": {
+                        "title": playlist_title,
+                        "description": description or f"{playlist_title} — Subscribe for daily laughs!",
+                        "defaultLanguage": "en",
+                    },
+                    "status": {"privacyStatus": "public"},
+                },
+            ).execute()
+            pid = created.get("id")
+            if pid:
+                logger.info(f"📂 Created binge playlist '{playlist_title}' ({pid})")
+            return pid
+        except Exception as e:
+            logger.debug(f"Playlist lookup/create skipped: {e}")
+            return None
+
     def add_to_playlist(self, video_id: str, playlist_id: str) -> bool:
         """Add a video to a YouTube playlist."""
         try:
@@ -296,8 +327,15 @@ async def upload_to_youtube(upload_id: int) -> str:
             if thumbnail:
                 uploader.set_thumbnail(yt_video_id, thumbnail.file_path)
 
-            # Add to playlist
+            # Add to playlist (configured playlist OR auto-selected format playlist for binge watching)
             playlist_id = upload.playlist_id or settings.youtube_playlist_id
+            if not playlist_id and getattr(settings, "content_mode", "entertainment") == "entertainment":
+                target_pl_name = (
+                    "Stateside Smiles — Comedy Stories"
+                    if video_format == "regular"
+                    else "Stateside Smiles — Best Comedy Shorts 😂"
+                )
+                playlist_id = uploader.get_or_create_playlist(target_pl_name)
             if playlist_id:
                 uploader.add_to_playlist(yt_video_id, playlist_id)
 
@@ -309,7 +347,7 @@ async def upload_to_youtube(upload_id: int) -> str:
                     pinned_text = (
                         "🔥 Quick debate: Drop 1 if you agree, or 2 if you don't! 👇\n\n"
                         "❤️ LIKE if this made you smile\n"
-                        "🔔 Subscribe to Stateside Smiles for daily viral laughs!"
+                        "🔔 New 10-sec punchlines daily — Subscribe so you don't miss tomorrow's! 👉 https://youtube.com/@Smiles-x4g?sub_confirmation=1"
                     )
                 else:
                     pinned_text = (

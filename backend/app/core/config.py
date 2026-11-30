@@ -32,7 +32,7 @@ class Settings(BaseSettings):
     # ── Content Mode ──────────────────────────────────
     content_mode: str = "entertainment"  # entertainment | news
     meme_style: str = "story"  # story | compilation | voiceover | mixed
-    reddit_subreddits: str = "tifu,pettyrevenge,confession,MaliciousCompliance,AskReddit,dadjokes,jokes,funny,memes,wholesomememes,MadeMeSmile"
+    reddit_subreddits: str = "dadjokes,jokes,Showerthoughts,clevercomebacks,pettyrevenge,MaliciousCompliance,AmItheAsshole,tifu,confession,AskReddit,IDontWorkHereLady"
 
     # ── Database ───────────────────────────────────────
     postgres_host: str = "localhost"

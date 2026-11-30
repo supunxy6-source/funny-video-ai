@@ -146,7 +146,7 @@ async def fetch_jokes(count: int = 10) -> list[dict]:
                     "joke_type": joke_type,
                     "joke_category": joke.get("category", "Misc"),
                     "image_url": None,
-                    "virality_score": 50 + random.randint(0, 50),
+                    "virality_score": 650 + random.randint(0, 350),
                     "category": "joke",
                 })
 

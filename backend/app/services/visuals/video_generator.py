@@ -174,7 +174,7 @@ class VideoGenerator:
         scene_id = scene.get("id", "scene")
         prompt = scene.get("visual_prompt", "") or scene.get("text", "")
         scene_type = scene.get("scene_type", "narration")
-        duration = max(duration, 2.0)
+        duration = max(duration, 1.0)
 
         logger.info(f"🎬 Generating REAL video clip for scene {scene.get('order', 1)} ({scene_type}, {duration:.1f}s)")
 
@@ -566,7 +566,7 @@ class VideoGenerator:
         logger.info(f"🎬 Building {num_cuts}-cut montage ({cut_duration:.1f}s per cut, 60fps) for scene {order}")
 
         # Generate diverse image prompts for different angles/subjects
-        image_prompts = self._generate_diverse_prompts(prompt, title, num_cuts)
+        image_prompts = self._generate_diverse_prompts(prompt, title, num_cuts, aspect_ratio=aspect_ratio)
 
         # Collect images: use primary + generate additional ones
         image_paths = []
@@ -629,23 +629,16 @@ class VideoGenerator:
         montage_path = self._concat_clips_with_transitions(clip_paths, duration)
         return montage_path
 
-    def _generate_diverse_prompts(self, base_prompt: str, title: str, count: int) -> list[str]:
-        """Generate varied image prompts for different cuts of the montage.
-
-        VARIETY IMPROVEMENTS:
-        - 12 cinematographic angles (up from 5)
-        - Random selection instead of sequential i % len
-        - Topic-specific keywords extracted from scene text
-        - Different visual moods per cut
-        """
+    def _generate_diverse_prompts(
+        self, base_prompt: str, title: str, count: int, aspect_ratio: str = "9:16"
+    ) -> list[str]:
+        """Generate varied image prompts for different cuts of the montage."""
         angles = [
             "wide establishing shot of",
             "dramatic close-up detail of",
-            "aerial overhead view of",
+            "expressive comedic close-up of",
             "ground-level perspective of",
             "medium shot showing the context of",
-            "silhouette backlit dramatic view of",
-            "split-screen comparison showing",
             "over-the-shoulder perspective of",
             "fisheye wide-angle distorted view of",
             "telephoto compressed depth shot of",
@@ -653,18 +646,27 @@ class VideoGenerator:
             "dutch-angle tilted dramatic frame of",
         ]
 
-        moods = [
-            "photojournalism, high contrast",
-            "cinematic color grading, dramatic shadows",
-            "documentary style, natural tones",
-            "high-energy neon accents, urban mood",
-            "warm golden-hour lighting, emotional",
-            "cold blue tones, serious mood",
-            "desaturated editorial, stark realism",
-            "vibrant saturated, eye-catching pop",
-        ]
+        if self.content_mode == "entertainment":
+            moods = [
+                "bright saturated comedy lighting, vivid colors",
+                "expressive cinematic lighting, punchy contrast",
+                "high-energy colorful studio look, playful vibe",
+                "warm vibrant lighting, hilarious candid feel",
+                "colorful pop aesthetic, crisp detail",
+            ]
+            fallback_subject = "funny relatable everyday moment"
+        else:
+            moods = [
+                "photojournalism, high contrast",
+                "cinematic color grading, dramatic shadows",
+                "documentary style, natural tones",
+                "warm golden-hour lighting, emotional",
+                "desaturated editorial, stark realism",
+            ]
+            fallback_subject = "global news event"
 
-        clean = _clean_search_keywords(base_prompt) or title or "global news event"
+        clean = _clean_search_keywords(base_prompt) or title or fallback_subject
+        orientation = "wide 16:9" if aspect_ratio == "16:9" else "vertical 9:16"
 
         # Extract topic-specific keywords from the scene text for uniqueness
         topic_words = []
@@ -686,12 +688,11 @@ class VideoGenerator:
         for i in range(count):
             angle = angles[i % len(angles)]
             mood = moods[i % len(moods)]
-            # Add a topic keyword if available for visual uniqueness
             topic_extra = ""
             if topic_words:
                 topic_extra = f", featuring {topic_words[i % len(topic_words)]}"
             prompts.append(
-                f"{angle} {clean}{topic_extra}, {mood}, vertical 9:16, 4K"
+                f"{angle} {clean}{topic_extra}, {mood}, {orientation}, 4K"
             )
 
         return prompts
@@ -853,58 +854,57 @@ class VideoGenerator:
             file_path = self.output_dir / file_name
             total_frames = int(duration * 60)  # 2026: 60fps for smoother mobile playback
 
-            # Build FFmpeg zoompan filter string for 9:16 vertical resolution
-            # Zoom speed is calculated dynamically based on duration so the camera movement is constant and smooth
-            zoom_delta = round(0.30 / max(total_frames, 60), 5)  # 30% zoom over clip (more aggressive for retention)
+            # Build FFmpeg zoompan filter string matching requested target dimensions (9:16 or 16:9)
+            zoom_delta = round(0.30 / max(total_frames, 60), 5)  # 30% zoom over clip
+            scale_w = width * 2
+            scale_h = height * 2
 
             if motion_type == "zoom_out":
                 # Start zoomed in (1.30) and zoom out to 1.00
                 vf_filter = (
-                    f"scale=2160:3840:force_original_aspect_ratio=increase,crop=2160:3840,"
+                    f"scale={scale_w}:{scale_h}:force_original_aspect_ratio=increase,crop={scale_w}:{scale_h},"
                     f"zoompan=z='if(lte(zoom,1.0),1.30,max(1.001,zoom-{zoom_delta}))':d={total_frames}:"
                     f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s={width}x{height}:fps=60"
                 )
             elif motion_type == "pan_left":
                 # Smooth horizontal pan left
                 vf_filter = (
-                    f"scale=2160:3840:force_original_aspect_ratio=increase,crop=2160:3840,"
+                    f"scale={scale_w}:{scale_h}:force_original_aspect_ratio=increase,crop={scale_w}:{scale_h},"
                     f"zoompan=z='1.20':d={total_frames}:"
                     f"x='(iw-iw/zoom)*(1-on/{total_frames})':y='ih/2-(ih/zoom/2)':s={width}x{height}:fps=60"
                 )
             elif motion_type == "pan_right":
                 # Smooth horizontal pan right
                 vf_filter = (
-                    f"scale=2160:3840:force_original_aspect_ratio=increase,crop=2160:3840,"
+                    f"scale={scale_w}:{scale_h}:force_original_aspect_ratio=increase,crop={scale_w}:{scale_h},"
                     f"zoompan=z='1.20':d={total_frames}:"
                     f"x='(iw-iw/zoom)*(on/{total_frames})':y='ih/2-(ih/zoom/2)':s={width}x{height}:fps=60"
                 )
             elif motion_type == "diagonal_zoom":
                 # Zoom in while drifting diagonally
                 vf_filter = (
-                    f"scale=2160:3840:force_original_aspect_ratio=increase,crop=2160:3840,"
+                    f"scale={scale_w}:{scale_h}:force_original_aspect_ratio=increase,crop={scale_w}:{scale_h},"
                     f"zoompan=z='min(zoom+{zoom_delta},1.30)':d={total_frames}:"
                     f"x='(iw/2-(iw/zoom/2))*(1+0.15*sin(on*0.06))':y='(ih/2-(ih/zoom/2))*(0.3+0.7*on/{total_frames})':s={width}x{height}:fps=60"
                 )
             elif motion_type == "whip_pan":
                 # 2026 NEW: Fast horizontal whip-pan with motion blur feel
-                # Accelerates across the image then decelerates — creates urgency
                 vf_filter = (
-                    f"scale=2160:3840:force_original_aspect_ratio=increase,crop=2160:3840,"
+                    f"scale={scale_w}:{scale_h}:force_original_aspect_ratio=increase,crop={scale_w}:{scale_h},"
                     f"zoompan=z='1.22':d={total_frames}:"
                     f"x='(iw-iw/zoom)*(0.5+0.5*sin(3.14159*on/{total_frames}-1.5708))':y='ih/2-(ih/zoom/2)':s={width}x{height}:fps=60"
                 )
             elif motion_type == "speed_ramp":
                 # 2026 NEW: Start slow, accelerate zoom — mimics cinematic speed ramp
-                # Uses exponential zoom curve instead of linear for dramatic effect
                 vf_filter = (
-                    f"scale=2160:3840:force_original_aspect_ratio=increase,crop=2160:3840,"
+                    f"scale={scale_w}:{scale_h}:force_original_aspect_ratio=increase,crop={scale_w}:{scale_h},"
                     f"zoompan=z='min(1.0+0.35*(on/{total_frames})*(on/{total_frames}),1.35)':d={total_frames}:"
                     f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s={width}x{height}:fps=60"
                 )
             else:
                 # Default: Smooth cinematic Zoom In towards focal center
                 vf_filter = (
-                    f"scale=2160:3840:force_original_aspect_ratio=increase,crop=2160:3840,"
+                    f"scale={scale_w}:{scale_h}:force_original_aspect_ratio=increase,crop={scale_w}:{scale_h},"
                     f"zoompan=z='min(zoom+{zoom_delta},1.30)':d={total_frames}:"
                     f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s={width}x{height}:fps=60"
                 )
@@ -1037,9 +1037,12 @@ async def generate_scene_visuals(script_id: int) -> list[dict]:
             scenes_res = await session.execute(scenes_stmt)
             scenes = scenes_res.scalars().all()
 
-        # Determine target aspect ratio from script/settings
+        # Determine target aspect ratio & dimensions from script/settings
         is_regular = getattr(script, "video_format", "") == "regular" or getattr(settings, "video_format", "") == "regular"
         target_aspect = "16:9" if is_regular else "9:16"
+        if is_regular:
+            video_gen.width = getattr(settings, "regular_video_width", 1920)
+            video_gen.height = getattr(settings, "regular_video_height", 1080)
 
         for scene in scenes:
             scene_dict = {
@@ -1051,7 +1054,7 @@ async def generate_scene_visuals(script_id: int) -> list[dict]:
                 "visual_prompt": scene.visual_prompt,
                 "visual_type": "video",
             }
-            duration = scene.duration if scene.duration and scene.duration > 1.0 else 5.0
+            duration = scene.duration if scene.duration and scene.duration > 0.8 else 3.0
 
             # 1. Generate high-resolution base image
             img_path = await video_gen.image_gen.generate_image(

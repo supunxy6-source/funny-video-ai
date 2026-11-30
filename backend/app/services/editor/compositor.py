@@ -121,12 +121,13 @@ class VideoCompositor:
         """
         layers = []
 
-        # Determine duration from audio first
-        duration = 5.0
+        # Determine duration from audio first (keep handle reference to close cleanly)
+        duration = 3.0
+        loaded_audio = None
         if audio_path and os.path.exists(audio_path):
             try:
-                audio = AudioFileClip(audio_path)
-                duration = audio.duration + 0.1  # Tight trim — no dead air padding
+                loaded_audio = AudioFileClip(audio_path)
+                duration = max(0.8, loaded_audio.duration + 0.1)  # Tight trim — no dead air padding
             except Exception as e:
                 logger.warning(f"Could not load audio duration for {audio_path}: {e}")
 
@@ -205,101 +206,122 @@ class VideoCompositor:
                     layers.append(overlay_clip)
 
         # Burned-in kinetic captions from the scene narration text
-        # 79% of top Shorts use on-screen captions — muted viewers stay
+        # 79% of top Shorts use on-screen captions — timed chunks ensure ALL spoken
+        # words appear dynamically (no truncation past word 8)
         if source_text and source_text.strip():
-            caption_clip = self._create_burned_in_caption(source_text, duration)
-            if caption_clip:
-                layers.append(caption_clip)
+            caption_clips = self._create_burned_in_caption_clips(source_text, duration)
+            layers.extend(caption_clips)
 
         # Compose clip
         scene_clip = CompositeVideoClip(layers, size=(self.width, self.height)).with_duration(duration)
 
-        # Attach audio
-        if audio_path and os.path.exists(audio_path):
+        # Attach audio (reuse already-opened clip handle)
+        if loaded_audio is not None:
             try:
-                audio = AudioFileClip(audio_path)
-                scene_clip = scene_clip.with_audio(audio)
+                scene_clip = scene_clip.with_audio(loaded_audio)
             except Exception as e:
                 logger.warning(f"Could not attach audio to scene: {e}")
 
         return scene_clip
 
     def _create_burned_in_caption(self, text: str, duration: float) -> Optional[ImageClip]:
-        """Create burned-in kinetic-style caption overlay.
+        """Single-clip caption helper (kept for backwards compatibility)."""
+        clips = self._create_burned_in_caption_clips(text, duration)
+        return clips[0] if clips else None
 
-        2026 standard: Large (65px), stroke-outlined white text in the
-        center-safe zone. Shows the narration text so muted viewers
-        can follow along. Uses short lines (max 4 words) for readability.
+    def _create_burned_in_caption_clips(self, text: str, duration: float) -> list[ImageClip]:
+        """Create timed kinetic caption clips covering 100% of the scene narration.
+
+        Splits narration into punchy 2-3 word bursts timed proportionally by
+        character length across the audio duration, highlighting the final/emphasis
+        word in gold (#FFD700) for higher silent-viewer retention.
         """
         from PIL import Image, ImageDraw
 
         clean_text = text.strip()
         if not clean_text:
-            return None
+            return []
 
-        # Split into short caption chunks (max 4 words per line for readability)
         words = clean_text.split()
-        max_words = CAPTION_CONFIG.get("max_words_per_line", 4)
-        lines = []
-        for i in range(0, len(words), max_words):
-            chunk = " ".join(words[i:i + max_words])
-            lines.append(chunk)
+        max_words = CAPTION_CONFIG.get("max_words_per_line", 3)
+        chunks = [
+            " ".join(words[i:i + max_words])
+            for i in range(0, len(words), max_words)
+        ]
+        if not chunks:
+            return []
 
-        if not lines:
-            return None
-
-        # Calculate timing: distribute caption lines across the duration
-        time_per_line = duration / len(lines) if lines else duration
-
-        # For simplicity, show the full caption text as a static overlay
-        # (The actual word-by-word animation happens at FFmpeg level during final render)
-        # Here we show a representative center caption
-        font = self._get_font(CAPTION_CONFIG.get("font_size", 65), bold=True)
-        stroke_w = CAPTION_CONFIG.get("stroke_width", 4)
+        is_wide = self.width > self.height
+        font_sz = CAPTION_CONFIG.get("font_size", 68)
+        if is_wide:
+            font_sz = max(54, int(font_sz * 0.9))
+        font = self._get_font(font_sz, bold=True)
+        stroke_w = CAPTION_CONFIG.get("stroke_width", 5)
         shadow_offset = CAPTION_CONFIG.get("shadow_offset", 3)
+        pos_y = (self.height - 220) if is_wide else (CAPTION_CONFIG.get("position_y", 940) - 80)
 
-        # Create transparent overlay — render each line individually
-        # (Pillow does not support anchor parameter with multiline text)
-        display_lines = lines[:2] if len(lines) > 1 else lines
-        line_height = CAPTION_CONFIG.get("font_size", 65) + 12  # font size + padding
-        img_h = line_height * len(display_lines) + 20
-        caption_img = Image.new("RGBA", (self.width, img_h), (0, 0, 0, 0))
-        draw = ImageDraw.Draw(caption_img)
+        # Distribute timing proportionally by character count so fast words don't linger
+        weights = [max(4, len(c)) for c in chunks]
+        total_weight = sum(weights)
+        caption_clips: list[ImageClip] = []
+        current_start = 0.0
 
-        # Render each line centered with shadow + stroke
-        for i, line in enumerate(display_lines):
-            y_pos = 10 + i * line_height
+        for idx, chunk in enumerate(chunks):
+            chunk_dur = duration * (weights[idx] / total_weight)
+            if idx == len(chunks) - 1:
+                chunk_dur = max(0.15, duration - current_start)
 
-            # Shadow
-            draw.text(
-                (self.width // 2 + shadow_offset, y_pos + shadow_offset),
-                line,
-                font=font,
-                fill=(0, 0, 0, 200),
-                anchor="mt",
+            chunk_words = chunk.split()
+            line_h = font_sz + 24
+            img_h = line_h + 24
+            caption_img = Image.new("RGBA", (self.width, img_h), (0, 0, 0, 0))
+            draw = ImageDraw.Draw(caption_img)
+
+            # Measure total line width so we can color-highlight the emphasis word
+            word_widths = []
+            space_w = 18
+            try:
+                sb = draw.textbbox((0, 0), " ", font=font)
+                space_w = max(10, sb[2] - sb[0])
+                for w in chunk_words:
+                    wb = draw.textbbox((0, 0), w, font=font)
+                    word_widths.append(wb[2] - wb[0])
+            except Exception:
+                word_widths = [len(w) * (font_sz // 2) for w in chunk_words]
+
+            total_w = sum(word_widths) + space_w * max(0, len(chunk_words) - 1)
+            cur_x = (self.width - total_w) // 2
+            y_pos = 12
+
+            for w_idx, w in enumerate(chunk_words):
+                # Highlight the punch/last word of the burst in gold
+                is_emphasis = (len(chunk_words) > 1 and w_idx == len(chunk_words) - 1) or w.isupper()
+                fill_col = (255, 215, 0, 255) if is_emphasis else (255, 255, 255, 255)
+
+                draw.text(
+                    (cur_x + shadow_offset, y_pos + shadow_offset),
+                    w, font=font, fill=(0, 0, 0, 210), anchor="lt",
+                )
+                draw.text(
+                    (cur_x, y_pos),
+                    w, font=font, fill=fill_col, anchor="lt",
+                    stroke_width=stroke_w, stroke_fill=(0, 0, 0, 255),
+                )
+                cur_x += word_widths[w_idx] + space_w
+
+            caption_path = self.temp_dir / f"cap_{uuid.uuid4().hex}.png"
+            caption_img.save(str(caption_path), "PNG")
+
+            clip = (
+                ImageClip(str(caption_path))
+                .with_position(("center", pos_y))
+                .with_start(current_start)
+                .with_duration(chunk_dur)
             )
+            caption_clips.append(clip)
+            current_start += chunk_dur
 
-            # Main text with stroke
-            draw.text(
-                (self.width // 2, y_pos),
-                line,
-                font=font,
-                fill=(255, 255, 255, 255),
-                anchor="mt",
-                stroke_width=stroke_w,
-                stroke_fill=(0, 0, 0, 255),
-            )
-
-        caption_path = self.temp_dir / f"cap_{uuid.uuid4().hex}.png"
-        caption_img.save(str(caption_path), "PNG")
-
-        pos_y = CAPTION_CONFIG.get("position_y", 960) - 100  # Center-safe zone
-
-        return (
-            ImageClip(str(caption_path))
-            .with_position(("center", pos_y))
-            .with_duration(duration)
-        )
+        return caption_clips
 
     def _create_text_overlay_hook(self, text: str, scene_duration: float) -> Optional[ImageClip]:
         """Create a text overlay hook ("Wait for it...", "Nobody talks about this...").
@@ -445,8 +467,8 @@ class VideoCompositor:
         overlay_path = self.temp_dir / f"hook_frame_{uuid.uuid4().hex}.png"
         overlay_img.save(str(overlay_path), "PNG")
 
-        pos_y = config.get("position_y", 350)
-        hook_duration = config.get("duration", 1.5)
+        pos_y = (140 if self.width > self.height else config.get("position_y", 320))
+        hook_duration = config.get("duration", 1.6)
         start_time = config.get("start_time", 0.0)
 
         return (
@@ -477,13 +499,13 @@ class VideoCompositor:
 
         # Series-aware CTA text
         if series_name and series_name != "Stateside Smiles":
-            cta_text = f"😂 Subscribe for more {series_name}!"
+            cta_text = f"😂 Subscribe for daily {series_name}! 👇"
         else:
-            cta_text = config.get("text", "😂 Subscribe for more!")
+            cta_text = config.get("text", "😂 Subscribe to Stateside Smiles! 👇")
 
         font = self._get_font(config.get("font_size", 36), bold=True)
         pad_x = config.get("padding_x", 36)
-        pad_y = config.get("padding_y", 12)
+        pad_y = config.get("padding_y", 14)
 
         # Measure text
         dummy_img = Image.new("RGBA", (1, 1))
@@ -503,15 +525,17 @@ class VideoCompositor:
         draw = ImageDraw.Draw(overlay_img)
 
         # Parse bg color
-        bg_hex = config.get("bg_color", "#EC4899DD")
+        bg_hex = config.get("bg_color", "#EC4899EE")
         bg_rgb = self._hex_to_rgb(bg_hex[:7])
-        bg_alpha = int(bg_hex[7:9], 16) if len(bg_hex) > 7 else 220
+        bg_alpha = int(bg_hex[7:9], 16) if len(bg_hex) > 7 else 235
 
-        border_radius = config.get("border_radius", 20)
+        border_radius = config.get("border_radius", 22)
         draw.rounded_rectangle(
             [(0, 0), (overlay_w, overlay_h)],
             radius=border_radius,
             fill=(*bg_rgb, bg_alpha),
+            outline=(255, 255, 255, 220),
+            width=3,
         )
         draw.text(
             (overlay_w // 2, overlay_h // 2),
@@ -524,22 +548,24 @@ class VideoCompositor:
         overlay_path = self.temp_dir / f"subscribe_cta_{uuid.uuid4().hex}.png"
         overlay_img.save(str(overlay_path), "PNG")
 
-        pos_y = self.height - config.get("position_y_offset", 200)
+        is_wide = self.width > self.height
+        pos_y = (self.height - 150) if is_wide else (self.height - config.get("position_y_offset", 440))
 
-        # Mid-video placement: show at 50% of total duration
+        # Show at payoff/climax (default 65% of duration) in safe zone
         placement = config.get("placement", "mid_video")
         if placement == "mid_video":
-            mid_ratio = config.get("mid_video_ratio", 0.5)
-            start_time = max(2.0, total_duration * mid_ratio)
+            mid_ratio = config.get("mid_video_ratio", 0.65)
+            start_time = max(1.5, total_duration * mid_ratio)
+            if total_duration - start_time < 1.5 and total_duration > 3.0:
+                start_time = max(1.0, total_duration - cta_duration)
         else:
-            # Legacy end-of-video placement
-            start_time = total_duration - cta_duration
+            start_time = max(0.0, total_duration - cta_duration)
 
         return (
             ImageClip(str(overlay_path))
             .with_position(("center", pos_y))
             .with_start(start_time)
-            .with_duration(min(cta_duration, total_duration - start_time))
+            .with_duration(min(cta_duration, max(0.5, total_duration - start_time)))
         )
 
     def _create_series_pill_overlay(self, series_name: str, series_emoji: str, total_duration: float) -> Optional[ImageClip]:
@@ -604,7 +630,7 @@ class VideoCompositor:
         overlay_path = self.temp_dir / f"series_pill_{uuid.uuid4().hex}.png"
         overlay_img.save(str(overlay_path), "PNG")
 
-        pos_y = config.get("position_y", 80)
+        pos_y = 36 if (self.width > self.height) else config.get("position_y", 110)
 
         return (
             ImageClip(str(overlay_path))
@@ -672,15 +698,20 @@ class VideoCompositor:
         self,
         clips: list,
         output_name: str = None,
+        overlays: list = None,
     ) -> str:
-        """Render the final video from a list of clips."""
+        """Render the final video from a list of clips and optional top-level overlays in one pass."""
         output_name = output_name or f"video_{uuid.uuid4().hex}"
         output_path = self.output_dir / f"{output_name}.mp4"
 
         logger.info(f"🎬 Rendering video with {len(clips)} clips...")
 
         # Concatenate all clips
-        final = concatenate_videoclips(clips, method="compose")
+        base = concatenate_videoclips(clips, method="compose")
+        if overlays:
+            final = CompositeVideoClip([base, *overlays], size=(self.width, self.height))
+        else:
+            final = base
 
         # Render
         final.write_videofile(
@@ -697,6 +728,16 @@ class VideoCompositor:
 
         # Cleanup
         final.close()
+        if overlays:
+            try:
+                base.close()
+            except Exception:
+                pass
+            for ov in overlays:
+                try:
+                    ov.close()
+                except Exception:
+                    pass
         for clip in clips:
             try:
                 clip.close()
@@ -758,6 +799,22 @@ async def compose_video(script_id: int) -> int:
             f"({len(scenes)} scenes) — NO intro/outro, loop-optimized"
         )
 
+        # Parse content_json upfront so we recover text_overlay & series_info reliably
+        import json as _json
+        import re as _re
+        script_data = {}
+        try:
+            content_json = getattr(script, "content_json", None) or "{}"
+            if isinstance(content_json, str):
+                script_data = _json.loads(content_json)
+        except Exception:
+            script_data = {}
+
+        json_scenes_by_order = {}
+        for idx, sc_json in enumerate(script_data.get("scenes", []) or []):
+            if isinstance(sc_json, dict):
+                json_scenes_by_order[sc_json.get("order", idx + 1)] = sc_json
+
         # Build clip list — NO intro, NO outro, just pure content
         clips = []
 
@@ -769,13 +826,17 @@ async def compose_video(script_id: int) -> int:
 
             scene_title = scene.title if scene.title and scene.title.strip() else script.title
 
-            # Extract text overlay hook from scene data if available
-            text_overlay = ""
-            if hasattr(scene, "text_overlay") and scene.text_overlay:
-                text_overlay = scene.text_overlay
-            # No generic fallback — only use LLM-generated story-specific overlays
-            # (generic "Watch what happens next..." overrides the debate hooks
-            #  the LLM generates, which are proven better for engagement)
+            # Resolve text_overlay: Scene column -> script.content_json -> Scene 1 synthesized hook
+            text_overlay = (getattr(scene, "text_overlay", None) or "").strip()
+            if not text_overlay:
+                json_sc = json_scenes_by_order.get(scene.order) or {}
+                text_overlay = (json_sc.get("text_overlay") or "").strip()
+            if not text_overlay and scene.order == 1:
+                # Guarantee Scene 1 always gets a bold Frame-0 scroll-stopper overlay
+                hook_src = _re.sub(r'#shorts\b', '', (script.title or scene.text or ""), flags=_re.IGNORECASE)
+                hook_src = _re.sub(r'^\.\.\.\s*', '', hook_src.strip())
+                hook_words = hook_src.split()[:4]
+                text_overlay = " ".join(hook_words) if len(hook_words) >= 2 else "WAIT FOR THIS 👀"
 
             scene_clip = compositor.create_scene_clip(
                 video_path=scene.video_url or "",
@@ -791,25 +852,42 @@ async def compose_video(script_id: int) -> int:
         if not clips:
             raise ValueError(f"No valid scene clips generated for script {script_id}")
 
-        # Render — no intro/outro padding, every second is content
-        video_path = compositor.render_video(clips, f"news_{script_id}")
-
-        # ── Extract Series Info for Overlays ──
+        # ── Extract Series Info for Overlays (single-pass render) ──
         series_name = None
         series_emoji = "😂"
         try:
-            import json as _json
-            content_json = getattr(script, "content_json", None) or "{}"
-            script_data = _json.loads(content_json) if isinstance(content_json, str) else {}
             series_info = script_data.get("series_info") or {}
             if not series_info:
-                # Try to get from script metadata or topic
-                topic = getattr(script, "topic_summary", "") or ""
-                if topic:
-                    from app.services.scriptwriter.entertainment_prompts import get_series_for_subreddit
-                    # Try common subreddit names in the topic
+                from app.services.scriptwriter.entertainment_prompts import get_series_for_subreddit
+                # Fallback 1: check source article keywords JSON in DB
+                art_ids_raw = getattr(script, "article_ids", "[]") or "[]"
+                try:
+                    art_ids = _json.loads(art_ids_raw)
+                except Exception:
+                    art_ids = []
+                if art_ids:
+                    from app.models.article import NewsArticle
+                    art_res = await db.execute(select(NewsArticle).where(NewsArticle.id.in_(art_ids)))
+                    for art in art_res.scalars().all():
+                        if art.keywords:
+                            try:
+                                kw = _json.loads(art.keywords)
+                                sub_or_type = kw.get("subreddit") or (
+                                    "jokeapi" if kw.get("content_type") == "joke" or kw.get("source") == "jokeapi" else ""
+                                ) or (
+                                    "showerthoughts" if kw.get("content_type") == "observational" else ""
+                                )
+                                if sub_or_type:
+                                    series_info = get_series_for_subreddit(sub_or_type)
+                                    break
+                            except Exception:
+                                pass
+                # Fallback 2: check topic summary keywords
+                if not series_info:
+                    topic = getattr(script, "topic_summary", "") or ""
                     for sub_test in ["pettyrevenge", "prorevenge", "amitheasshole", "tifu",
-                                     "maliciouscompliance", "choosingbeggars", "dadjokes", "jokes"]:
+                                     "maliciouscompliance", "choosingbeggars", "dadjokes", "jokes",
+                                     "showerthoughts", "clevercomebacks"]:
                         if sub_test.lower() in topic.lower():
                             series_info = get_series_for_subreddit(sub_test)
                             break
@@ -819,53 +897,30 @@ async def compose_video(script_id: int) -> int:
         except Exception as e:
             logger.debug(f"Series info extraction skipped: {e}")
 
-        # Add subscribe CTA overlay and series pill to the final video
-        # Subscribe CTA now appears mid-video (50% of duration) for maximum visibility
-        # Series pill appears at top for first 4 seconds for brand recognition
+        # Build series pill + subscribe CTA overlays in a SINGLE encode pass
+        total_duration = sum(getattr(c, "duration", 0) or 0 for c in clips) or sum(s.duration for s in scenes if s.duration)
+        top_overlays = []
         try:
-            from moviepy import VideoFileClip as _VFC, CompositeVideoClip as _CVC
-            base_vid = _VFC(video_path)
-            overlays = [base_vid]
-
-            # Series pill overlay (top of screen, first 4 seconds)
             series_pill = compositor._create_series_pill_overlay(
-                series_name or "", series_emoji, base_vid.duration
+                series_name or "", series_emoji, total_duration
             )
             if series_pill:
-                overlays.append(series_pill)
+                top_overlays.append(series_pill)
                 logger.info(f"🏷️ Series pill added: {series_emoji} {series_name}")
 
-            # Subscribe CTA overlay (mid-video, series-aware text)
             sub_overlay = compositor._create_subscribe_overlay(
-                base_vid.duration, series_name=series_name
+                total_duration, series_name=series_name
             )
             if sub_overlay:
-                overlays.append(sub_overlay)
-
-            if len(overlays) > 1:
-                cta_path = str(Path(video_path).with_suffix('')) + "_cta.mp4"
-                final_with_overlays = _CVC(overlays, size=(compositor.width, compositor.height))
-                final_with_overlays.write_videofile(
-                    cta_path,
-                    fps=compositor.fps,
-                    codec=VIDEO_CONFIG["codec"],
-                    audio_codec=VIDEO_CONFIG["audio_codec"],
-                    audio_bitrate=VIDEO_CONFIG["audio_bitrate"],
-                    bitrate=VIDEO_CONFIG["video_bitrate"],
-                    preset=VIDEO_CONFIG["preset"],
-                    threads=4,
-                    logger=None,
-                )
-                final_with_overlays.close()
-                base_vid.close()
-                # Replace original with overlay version
-                import shutil
-                shutil.move(cta_path, video_path)
-                logger.info("😂 Subscribe CTA + Series branding overlays added to final video")
-            else:
-                base_vid.close()
+                top_overlays.append(sub_overlay)
+                logger.info("🔔 Subscribe CTA overlay added in safe zone")
         except Exception as e:
-            logger.warning(f"Video overlay application skipped: {e}")
+            logger.warning(f"Video overlay creation skipped: {e}")
+
+        # Single-pass render — no intro/outro padding, no double re-encode
+        video_path = compositor.render_video(
+            clips, f"news_{script_id}", overlays=top_overlays if top_overlays else None
+        )
 
         # Generate subtitles from the full audio (kept as separate SRT for platforms that use it)
         subtitle_path = None
@@ -876,7 +931,6 @@ async def compose_video(script_id: int) -> int:
 
         # Calculate final video stats — no intro/outro padding
         file_size = Path(video_path).stat().st_size
-        total_duration = sum(s.duration for s in scenes if s.duration)
 
         # Create video record
         video = Video(
