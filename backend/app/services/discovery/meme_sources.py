@@ -85,8 +85,8 @@ async def fetch_meme_templates(limit: int = 20) -> list[dict]:
 
 JOKEAPI_URL = "https://v2.jokeapi.dev/joke"
 
-# Safe joke categories (exclude dark/nsfw)
-JOKE_CATEGORIES = ["Programming", "Misc", "Pun", "Christmas"]
+# Safe joke categories (exclude corny holiday riddles & dark/nsfw)
+JOKE_CATEGORIES = ["Misc", "Pun", "Programming"]
 
 
 async def fetch_jokes(count: int = 10) -> list[dict]:
@@ -146,7 +146,7 @@ async def fetch_jokes(count: int = 10) -> list[dict]:
                     "joke_type": joke_type,
                     "joke_category": joke.get("category", "Misc"),
                     "image_url": None,
-                    "virality_score": 650 + random.randint(0, 350),
+                    "virality_score": 250 + random.randint(0, 175),
                     "category": "joke",
                 })
 

@@ -188,10 +188,13 @@ class VideoGenerator:
             except Exception as e:
                 logger.warning(f"Replicate AI video generation failed: {e}. Trying stock video...")
 
-        # ── Tier 2: Pexels Stock Video ──────────────────────────────────
+        # ── Tier 2: Pexels Stock Video (Multi-cut for pacing) ───────────
         if self.pexels_key and len(self.pexels_key) > 5:
             try:
-                stock_video = await self._fetch_stock_news_video(prompt, duration, aspect_ratio=aspect_ratio)
+                search_query = self._extract_concrete_search_terms(scene) or prompt
+                stock_video = await self._fetch_stock_news_video(
+                    search_query, duration, aspect_ratio=aspect_ratio
+                )
                 if stock_video and os.path.exists(stock_video) and os.path.getsize(stock_video) > 10000:
                     logger.info(f"📹 Stock video clip retrieved: {stock_video}")
                     return stock_video
@@ -200,7 +203,7 @@ class VideoGenerator:
 
         # ── Tier 3: Rapid-Cut Multi-Image Montage ────────────────────────
         # Instead of a single slowly-zooming image, generate 3-4 different
-        # images and composite them into a fast-paced news montage.
+        # images and composite them into a fast-paced montage.
         logger.info(f"🎥 Building rapid-cut montage for scene {scene.get('order', 1)}")
 
         montage_video = await self._build_rapid_cut_montage(
@@ -221,7 +224,9 @@ class VideoGenerator:
             )
         if not image_path or not os.path.exists(image_path):
             image_path = self.image_gen._generate_editorial_graphic_card(
-                title=scene.get("title", "Breaking News"), prompt=prompt,
+                title=scene.get("title", "Stateside Smiles"),
+                prompt=prompt,
+                aspect_ratio=aspect_ratio,
             )
 
         return self._synthesize_motion_video(
@@ -229,6 +234,35 @@ class VideoGenerator:
             motion_type=motion_type or "zoom_in",
             width=self.width, height=self.height,
         )
+
+    def _extract_concrete_search_terms(self, scene: dict) -> str:
+        """Extract 2-4 concrete, filmable nouns/actions for Pexels video search.
+
+        Strips LLM prompt boilerplate ('vibrant saturated comedy', '3D cinematic', etc.)
+        so Pexels receives physical subjects that actually match the story/joke.
+        """
+        kw = (scene.get("visual_keywords") or "").strip()
+        if kw and len(kw) >= 3:
+            return kw[:80]
+
+        raw = f"{scene.get('title', '')} {scene.get('text', '')}".strip()
+        stop = {
+            "this", "that", "these", "those", "with", "from", "they", "them", "their",
+            "what", "when", "where", "which", "about", "there", "here", "just", "really",
+            "would", "could", "should", "have", "been", "being", "were", "into", "onto",
+            "your", "never", "nobody", "someone", "everyone", "something", "anything",
+            "scroll", "stopper", "hook", "twist", "debate", "payoff", "loop", "scene",
+            "bridge", "micro", "comedy", "funny", "vibrant", "bright", "cinematic",
+            "vertical", "video", "reaction", "actually", "honestly", "wait", "watch",
+        }
+        words = []
+        for token in re.findall(r"[a-zA-Z]{3,}", raw):
+            tl = token.lower()
+            if tl not in stop and tl not in words:
+                words.append(tl)
+            if len(words) >= 3:
+                break
+        return " ".join(words)
 
     # ═══════════════════════════════════════════════════════════════════════
     # Tier 1: Replicate AI Video (Fixed)
@@ -503,10 +537,16 @@ class VideoGenerator:
                 if not all_scored_videos:
                     return None
 
-                # Sort by score, then try top 5 candidates (up from 3)
+                # Sort by score, download up to 2 distinct clips for scenes > 2.8s so visuals switch every ~2s
                 all_scored_videos.sort(key=lambda x: x[0], reverse=True)
+                target_clips = 2 if duration > 2.8 else 1
+                clip_dur = (duration / target_clips) if target_clips > 1 else duration
+                downloaded_clips = []
 
-                for score, best_file, video in all_scored_videos[:5]:
+                for score, best_file, video in all_scored_videos[:6]:
+                    video_id = video.get("id", 0)
+                    if video_id and video_id in self._used_pexels_ids:
+                        continue
                     download_link = best_file.get("link")
                     if not download_link:
                         continue
@@ -518,21 +558,28 @@ class VideoGenerator:
                         vid_resp = await http.get(download_link, timeout=30.0)
                         if vid_resp.status_code == 200 and len(vid_resp.content) > 50000:
                             file_path.write_bytes(vid_resp.content)
-                            processed = self._process_video_clip(str(file_path), duration)
+                            processed = self._process_video_clip(str(file_path), clip_dur)
                             if processed and os.path.exists(processed):
-                                # Mark this video ID as used for session dedup
-                                video_id = video.get("id", 0)
                                 if video_id:
                                     self._used_pexels_ids.add(video_id)
+                                downloaded_clips.append(processed)
                                 logger.info(
                                     f"✅ Pexels stock video downloaded "
                                     f"(score={score:.0f}, id={video_id}, "
-                                    f"used_cache={len(self._used_pexels_ids)})"
+                                    f"clip={len(downloaded_clips)}/{target_clips})"
                                 )
-                                return processed
+                                if len(downloaded_clips) >= target_clips:
+                                    break
                     except Exception as e:
                         logger.debug(f"Pexels video download failed: {e}")
                         continue
+
+                if len(downloaded_clips) >= 2:
+                    joined = self._simple_concat_clips(downloaded_clips, duration)
+                    if joined and os.path.exists(joined):
+                        return joined
+                if downloaded_clips:
+                    return downloaded_clips[0]
 
         except Exception as e:
             logger.warning(f"Pexels stock video search failed: {e}")
@@ -1044,6 +1091,17 @@ async def generate_scene_visuals(script_id: int) -> list[dict]:
             video_gen.width = getattr(settings, "regular_video_width", 1920)
             video_gen.height = getattr(settings, "regular_video_height", 1080)
 
+        # Parse content_json to extract LLM-planned concrete visual_keywords per scene
+        kw_by_order = {}
+        try:
+            if getattr(script, "content_json", None):
+                sdata = json.loads(script.content_json)
+                for idx, sc_j in enumerate(sdata.get("scenes", []) or []):
+                    if isinstance(sc_j, dict):
+                        kw_by_order[sc_j.get("order", idx + 1)] = sc_j.get("visual_keywords", "")
+        except Exception:
+            pass
+
         for scene in scenes:
             scene_dict = {
                 "id": scene.id,
@@ -1052,25 +1110,17 @@ async def generate_scene_visuals(script_id: int) -> list[dict]:
                 "title": scene.title,
                 "text": scene.text,
                 "visual_prompt": scene.visual_prompt,
+                "visual_keywords": kw_by_order.get(scene.order, ""),
                 "visual_type": "video",
             }
             duration = scene.duration if scene.duration and scene.duration > 0.8 else 3.0
 
-            # 1. Generate high-resolution base image
-            img_path = await video_gen.image_gen.generate_image(
-                prompt=scene.visual_prompt or scene.text,
-                aspect_ratio=target_aspect,
-                title=scene.title,
-                search_keywords=scene.visual_prompt or scene.text,
-            )
-            scene.image_url = img_path
-
-            # 2. Generate REAL dynamic video clip
+            # Generate REAL dynamic video clip directly (Tier 3 / fallback handles image generation only if needed)
             vid_path = await video_gen.generate_scene_video(
                 scene=scene_dict,
                 duration=duration,
                 aspect_ratio=target_aspect,
-                image_path=img_path,
+                image_path=scene.image_url,
             )
             scene.video_url = vid_path
             scene.visual_type = "video"
@@ -1078,7 +1128,7 @@ async def generate_scene_visuals(script_id: int) -> list[dict]:
             results.append({
                 "scene_id": scene.id,
                 "order": scene.order,
-                "image_url": img_path,
+                "image_url": scene.image_url,
                 "video_url": vid_path,
                 "duration": duration,
             })

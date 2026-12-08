@@ -24,15 +24,15 @@ except Exception:
 logger = logging.getLogger(__name__)
 
 # Default comedy & narrative subreddits to scrape
-# Blend punchline/observational comedy (top Shorts performers) with conflict stories.
+# Prioritize high-stay, high-share observational oddities & real-life karma stories over corny puns.
 DEFAULT_SUBREDDITS = [
-    # Tier 1: Top Shorts performers — punchline jokes & relatable observational humor
-    "dadjokes", "jokes", "Showerthoughts", "clevercomebacks", "BrandNewSentence",
-    # Tier 2: Conflict-driven storytelling Shorts & regular videos
+    # Tier 1: Highest stay-to-watch & share potential (relatable observational & witty moments)
+    "Showerthoughts", "clevercomebacks", "BrandNewSentence", "facepalm",
+    # Tier 2: High-retention conflict / instant-karma storytelling
     "pettyrevenge", "ProRevenge", "MaliciousCompliance", "AmItheAsshole",
     "tifu", "IDontWorkHereLady", "ChoosingBeggars",
     # Tier 3: Variety
-    "EntitledParents", "confession", "AskReddit",
+    "EntitledParents", "confession", "AskReddit", "mildlyinfuriating",
 ]
 
 # Subreddits that require substantial body text for good narration
@@ -43,10 +43,14 @@ STORY_SUBREDDITS = {
     "entitledparents", "confession",
 }
 
-# Punchline / observational subreddits — short 1-2 line setups & punchlines perform best on 8-12s Shorts
+# High-share observational / witty subreddits (top stayed-to-watch & share drivers)
+OBSERVATIONAL_SUBREDDITS = {
+    "showerthoughts", "clevercomebacks", "brandnewsentence", "facepalm", "mildlyinfuriating",
+}
+
+# Classic setup-punchline joke subs (kept selective, lower weight than observational/karma)
 PUNCHLINE_SUBREDDITS = {
     "dadjokes", "jokes", "cleanjokes", "oneliners",
-    "showerthoughts", "clevercomebacks", "brandnewsentence",
 }
 
 # Minimum body length (chars) for story subreddits — short posts make bad narrated Shorts
@@ -213,11 +217,13 @@ def _calculate_rss_virality(title: str, body: str, subreddit: str) -> dict:
     elif body_len > 150:
         base_score += 50
 
-    # Story subreddit bonus (long-form narration) vs Punchline/observational bonus (8-12s Shorts top performers)
-    if subreddit in PUNCHLINE_SUBREDDITS:
-        base_score += 220
+    # Observational / relatable oddities & karma stories perform highest in stayed-to-watch & shares
+    if subreddit in OBSERVATIONAL_SUBREDDITS:
+        base_score += 260
     elif subreddit in STORY_SUBREDDITS:
-        base_score += 150
+        base_score += 200
+    elif subreddit in PUNCHLINE_SUBREDDITS:
+        base_score += 90
 
     # Exclamation / emotional punctuation boost
     if "!" in title:
@@ -243,14 +249,13 @@ class RedditScraper:
         self._seen_ids: set[str] = set()
 
     def _get_subreddits(self) -> list[str]:
-        """Get list of subreddits from settings, always ensuring top punchline/observational subs are included."""
+        """Get list of subreddits from settings, ensuring top observational/shareable subs are included."""
         configured = getattr(settings, "reddit_subreddits", "") if settings else ""
         if configured:
             subs = [s.strip() for s in configured.split(",") if s.strip()]
             existing_lower = {s.lower() for s in subs}
-            # Ensure top-performing setup-punchline & observational subs are blended in
-            # even when production secrets only list older story subreddits.
-            for core_sub in ("dadjokes", "jokes", "Showerthoughts"):
+            # Ensure high-shareability observational & witty subs are always included
+            for core_sub in ("Showerthoughts", "clevercomebacks", "BrandNewSentence"):
                 if core_sub.lower() not in existing_lower:
                     subs.append(core_sub)
                     existing_lower.add(core_sub.lower())
@@ -376,7 +381,7 @@ class RedditScraper:
                         content_type = "image"
                     elif sub_lower in ["jokes", "dadjokes", "cleanjokes", "oneliners"]:
                         content_type = "joke"
-                    elif sub_lower in ["showerthoughts", "clevercomebacks", "brandnewsentence"]:
+                    elif sub_lower in OBSERVATIONAL_SUBREDDITS:
                         content_type = "observational"
                     elif sub_lower in STORY_SUBREDDITS or sub_lower in ["askreddit", "stories"]:
                         content_type = "story"

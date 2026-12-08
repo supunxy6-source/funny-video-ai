@@ -145,9 +145,9 @@ class VoiceNarrator:
             file_name = f"narration_edge_{uuid.uuid4().hex}.mp3"
             file_path = self.output_dir / file_name
 
-            # Expressive narrator voice (Christopher for comedy) with energetic Shorts pacing (+12%)
+            # Expressive narrator voice (Christopher for comedy) with energetic Shorts pacing (+18%)
             voice = getattr(settings, "edge_tts_voice", "en-US-ChristopherNeural") or "en-US-ChristopherNeural"
-            rate = getattr(settings, "edge_tts_rate", "+12%")
+            rate = getattr(settings, "edge_tts_rate", "+18%")
 
             async def _run_edge():
                 communicate = edge_tts.Communicate(text, voice, rate=rate)
@@ -354,7 +354,20 @@ async def generate_narration(script_id: int) -> list[str]:
             )
 
             if audio_path:
-                # Update scene with audio path and duration
+                # Trim leading/trailing TTS silence & tighten cadence in entertainment mode
+                try:
+                    from app.services.voice.audio_designer import AudioDesigner
+                    designer = AudioDesigner()
+                    speed = 1.08 if getattr(settings, "content_mode", "entertainment") == "entertainment" else 1.0
+                    audio_path = await asyncio.to_thread(
+                        designer.trim_silence_and_pace,
+                        audio_path,
+                        speed,
+                    )
+                except Exception as trim_err:
+                    logger.debug(f"Audio trim skipped: {trim_err}")
+
+                # Update scene with audio path and exact trimmed duration
                 scene.audio_url = audio_path
                 duration = narrator.get_audio_duration(audio_path)
                 if duration > 0:

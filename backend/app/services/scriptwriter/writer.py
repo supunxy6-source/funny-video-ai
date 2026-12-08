@@ -339,7 +339,7 @@ class ScriptWriter:
             content_type = kw_ctype
         elif source_sub.lower() in {"dadjokes", "jokes", "cleanjokes", "oneliners"} or source_name == "jokeapi":
             content_type = "joke"
-        elif source_sub.lower() in {"showerthoughts", "clevercomebacks", "brandnewsentence"}:
+        elif source_sub.lower() in {"showerthoughts", "clevercomebacks", "brandnewsentence", "facepalm", "mildlyinfuriating"}:
             content_type = "observational"
 
         # Determine video format (Shorts vs Regular)
@@ -364,6 +364,7 @@ class ScriptWriter:
         is_punchline_content = content_type in ("joke", "observational") or source_sub.lower() in {
             "dadjokes", "jokes", "cleanjokes", "oneliners",
             "showerthoughts", "clevercomebacks", "brandnewsentence",
+            "facepalm", "mildlyinfuriating",
         }
 
         if video_format == "regular":
@@ -892,6 +893,7 @@ WEAK_HOOK_PATTERNS = [
     "what's up", "listen up", "okay so", "alright so", "now ", "now,",
     "i want to", "imagine ", "have you ever", "this is a story",
     "let's talk", "we need to talk", "i need to tell",
+    "why couldn't", "why couldnt", "what do you call", "knock knock",
 ]
 
 # Minimum engagement trigger words that a strong hook should contain

@@ -200,17 +200,17 @@ INTRO_DURATION = 0.0
 OUTRO_DURATION = 0.0
 
 # ── Hook Frame Overlay (Scene 1 — Scroll-Stopper at t=0) ──
-# Larger, bolder text that appears at frame 0 of the first scene.
-# Designed to be visible even at thumbnail size in the Shorts feed
-# to stop the scroll before the viewer's thumb completes the swipe.
+# Sleek high-contrast dark-glass & gold banner at frame 0 of Scene 1.
+# Stands out cleanly in the Shorts feed without looking like red spam.
 HOOK_FRAME_CONFIG = {
-    "font_size": 76,              # Bold & legible without overflowing mobile screen
-    "font_color": "#FFFFFF",
-    "bg_color": "#FF1744EE",      # Vivid red — proven scroll-stopper
+    "font_size": 72,              # Bold & legible without overflowing mobile screen
+    "font_color": "#FFD700",      # High-contrast viral gold
+    "bg_color": "#111827EB",      # Sleek dark charcoal glass
+    "border_color": "#FFD700FF",  # Gold accent border
     "border_radius": 20,
-    "position_y": 320,            # Upper-third — first place eyes land on 9:16
+    "position_y": 260,            # Upper-third safe zone — clear of captions & status bar
     "padding_x": 38,
     "padding_y": 18,
-    "duration": 1.6,              # First 1.6 seconds
+    "duration": 1.8,              # First 1.8 seconds
     "start_time": 0.0,            # Frame 0 — no delay
 }

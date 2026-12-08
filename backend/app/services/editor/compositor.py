@@ -439,16 +439,25 @@ class VideoCompositor:
         overlay_img = Image.new("RGBA", (overlay_w, overlay_h), (0, 0, 0, 0))
         draw = ImageDraw.Draw(overlay_img)
 
-        # Parse bg color
-        bg_hex = config.get("bg_color", "#FF1744DD")
+        # Parse bg color & optional border color
+        bg_hex = config.get("bg_color", "#111827EB")
         bg_rgb = self._hex_to_rgb(bg_hex[:7])
-        bg_alpha = int(bg_hex[7:9], 16) if len(bg_hex) > 7 else 220
+        bg_alpha = int(bg_hex[7:9], 16) if len(bg_hex) > 7 else 235
+
+        border_hex = config.get("border_color", "#FFD700FF")
+        border_rgb = self._hex_to_rgb(border_hex[:7])
+        border_alpha = int(border_hex[7:9], 16) if len(border_hex) > 7 else 255
+
+        font_hex = config.get("font_color", "#FFD700")
+        font_rgb = self._hex_to_rgb(font_hex[:7])
 
         border_radius = config.get("border_radius", 20)
         draw.rounded_rectangle(
             [(0, 0), (overlay_w, overlay_h)],
             radius=border_radius,
             fill=(*bg_rgb, bg_alpha),
+            outline=(*border_rgb, border_alpha),
+            width=4,
         )
 
         # Render each line centered
@@ -458,16 +467,16 @@ class VideoCompositor:
                 (overlay_w // 2, y_pos + line_height // 2),
                 line,
                 font=font,
-                fill=(255, 255, 255, 255),
+                fill=(*font_rgb, 255),
                 anchor="mm",
                 stroke_width=3,
-                stroke_fill=(0, 0, 0, 200),
+                stroke_fill=(0, 0, 0, 220),
             )
 
         overlay_path = self.temp_dir / f"hook_frame_{uuid.uuid4().hex}.png"
         overlay_img.save(str(overlay_path), "PNG")
 
-        pos_y = (140 if self.width > self.height else config.get("position_y", 320))
+        pos_y = (140 if self.width > self.height else config.get("position_y", 260))
         hook_duration = config.get("duration", 1.6)
         start_time = config.get("start_time", 0.0)
 
@@ -826,17 +835,20 @@ async def compose_video(script_id: int) -> int:
 
             scene_title = scene.title if scene.title and scene.title.strip() else script.title
 
-            # Resolve text_overlay: Scene column -> script.content_json -> Scene 1 synthesized hook
+            # Resolve text_overlay: Scene column -> script.content_json -> Scene 1 distinct hook
             text_overlay = (getattr(scene, "text_overlay", None) or "").strip()
             if not text_overlay:
                 json_sc = json_scenes_by_order.get(scene.order) or {}
                 text_overlay = (json_sc.get("text_overlay") or "").strip()
             if not text_overlay and scene.order == 1:
-                # Guarantee Scene 1 always gets a bold Frame-0 scroll-stopper overlay
-                hook_src = _re.sub(r'#shorts\b', '', (script.title or scene.text or ""), flags=_re.IGNORECASE)
-                hook_src = _re.sub(r'^\.\.\.\s*', '', hook_src.strip())
-                hook_words = hook_src.split()[:4]
-                text_overlay = " ".join(hook_words) if len(hook_words) >= 2 else "WAIT FOR THIS 👀"
+                # Synthesize a distinct curiosity hook (NEVER duplicate spoken captions!)
+                title_lower = (script.title or "").lower()
+                if any(w in title_lower for w in ["revenge", "karma", "towed", "boss", "fired", "petty"]):
+                    text_overlay = "INSTANT KARMA 💀"
+                elif any(w in title_lower for w in ["wrong", "villain", "aita", "neighbor"]):
+                    text_overlay = "WHO IS WRONG?! ⚖️"
+                else:
+                    text_overlay = "WAIT UNTIL THE TWIST 👀"
 
             scene_clip = compositor.create_scene_clip(
                 video_path=scene.video_url or "",
@@ -887,7 +899,7 @@ async def compose_video(script_id: int) -> int:
                     topic = getattr(script, "topic_summary", "") or ""
                     for sub_test in ["pettyrevenge", "prorevenge", "amitheasshole", "tifu",
                                      "maliciouscompliance", "choosingbeggars", "dadjokes", "jokes",
-                                     "showerthoughts", "clevercomebacks"]:
+                                     "showerthoughts", "clevercomebacks", "facepalm"]:
                         if sub_test.lower() in topic.lower():
                             series_info = get_series_for_subreddit(sub_test)
                             break
@@ -897,16 +909,18 @@ async def compose_video(script_id: int) -> int:
         except Exception as e:
             logger.debug(f"Series info extraction skipped: {e}")
 
-        # Build series pill + subscribe CTA overlays in a SINGLE encode pass
-        total_duration = sum(getattr(c, "duration", 0) or 0 for c in clips) or sum(s.duration for s in scenes if s.duration)
+        # Build overlays cleanly (skip top series pill on ultra-short Shorts < 20s so Frame 0 stays uncluttered!)
+        scene_durations = [float(getattr(c, "duration", 0) or 0) for c in clips]
+        total_duration = sum(scene_durations) or sum(s.duration for s in scenes if s.duration)
         top_overlays = []
         try:
-            series_pill = compositor._create_series_pill_overlay(
-                series_name or "", series_emoji, total_duration
-            )
-            if series_pill:
-                top_overlays.append(series_pill)
-                logger.info(f"🏷️ Series pill added: {series_emoji} {series_name}")
+            if compositor.video_format == "regular" or total_duration >= 20.0:
+                series_pill = compositor._create_series_pill_overlay(
+                    series_name or "", series_emoji, total_duration
+                )
+                if series_pill:
+                    top_overlays.append(series_pill)
+                    logger.info(f"🏷️ Series pill added: {series_emoji} {series_name}")
 
             sub_overlay = compositor._create_subscribe_overlay(
                 total_duration, series_name=series_name
@@ -921,6 +935,18 @@ async def compose_video(script_id: int) -> int:
         video_path = compositor.render_video(
             clips, f"news_{script_id}", overlays=top_overlays if top_overlays else None
         )
+
+        # Mix upbeat background music + Frame-0 hook pop + scene whooshes + punchline boom (`-c:v copy`)
+        try:
+            from app.services.voice.audio_designer import AudioDesigner
+            designer = AudioDesigner()
+            designer.enhance_video_audio(
+                video_path,
+                scene_durations,
+                is_shorts=(compositor.video_format != "regular"),
+            )
+        except Exception as audio_fx_err:
+            logger.warning(f"Audio FX mix skipped: {audio_fx_err}")
 
         # Generate subtitles from the full audio (kept as separate SRT for platforms that use it)
         subtitle_path = None

@@ -20,7 +20,7 @@ SERIES_THEMES = {
     "petty_revenge": {
         "name": "Petty Revenge Hall of Fame",
         "emoji": "🏆",
-        "weight": 1.5,  # Proven high performer — observational comedy
+        "weight": 1.55,  # High-retention instant karma & debate
         "subreddits": ["pettyrevenge", "prorevenge", "nuclearrevenge"],
         "hook_templates": [
             "...he stole my parking spot, so I ended his career 💀",
@@ -32,7 +32,7 @@ SERIES_THEMES = {
     "am_i_the_villain": {
         "name": "Am I The Villain?",
         "emoji": "⚖️",
-        "weight": 1.3,  # High debate engagement — comment driver
+        "weight": 1.45,  # High debate engagement — comment & replay driver
         "subreddits": ["amitheasshole"],
         "hook_templates": [
             "...everyone says I was wrong, but wait till you hear this 💀",
@@ -44,7 +44,7 @@ SERIES_THEMES = {
     "tales_from_trenches": {
         "name": "Tales From The Trenches",
         "emoji": "💼",
-        "weight": 1.4,  # Strong relatable comedy — observational humor
+        "weight": 1.50,  # Strong relatable comedy — observational humor
         "subreddits": ["maliciouscompliance", "idontworkherelady", "choosingbeggars", "entitledparents"],
         "hook_templates": [
             "...the customer demanded the manager, so I became the manager 💀",
@@ -56,7 +56,7 @@ SERIES_THEMES = {
     "internets_unhinged": {
         "name": "Internet's Unhinged Moments",
         "emoji": "🔥",
-        "weight": 1.2,  # Good variety content
+        "weight": 1.30,  # Chaotic relatable stories
         "subreddits": ["tifu", "confession"],
         "hook_templates": [
             "...nobody warned me about this until it was too late 💀",
@@ -68,7 +68,7 @@ SERIES_THEMES = {
     "dad_joke_danger_zone": {
         "name": "Dad Joke Danger Zone",
         "emoji": "😂",
-        "weight": 1.6,  # #1/#2 Shorts performer — quick setup-and-punchline jokes
+        "weight": 0.95,  # Selective variety only — cheesy puns underperform in stayed-to-watch & shares
         "subreddits": ["dadjokes", "jokes", "cleanjokes", "oneliners", "jokeapi"],
         "hook_templates": [
             "...I bet you cannot hear this without cracking a smile 😂",
@@ -79,9 +79,9 @@ SERIES_THEMES = {
     },
     "observational_oddities": {
         "name": "Wait... What?!",
-        "emoji": "🤨",
-        "weight": 1.55,  # Top Shorts performer — relatable observational humor & oddities
-        "subreddits": ["showerthoughts", "clevercomebacks", "brandnewsentence", "funny", "memes"],
+        "emoji": "🤯",
+        "weight": 1.60,  # Top stayed-to-watch & share driver — mind-bending relatable observations
+        "subreddits": ["showerthoughts", "clevercomebacks", "brandnewsentence", "facepalm", "mildlyinfuriating", "funny", "memes"],
         "hook_templates": [
             "...once you realize this you cannot unsee it 💀",
             "...wait why does this make complete sense 😭",
@@ -194,7 +194,7 @@ You engineer every short for the 2026 YouTube Shorts algorithm to achieve 90%+ R
 # Micro-Shorts Script Prompt (18-25 seconds / 3 scenes) — 90%+ RETENTION ENGINE
 # ═══════════════════════════════════════════════════════════════════════
 
-MICRO_SHORTS_PROMPT = """Write an ultra-viral, high-retention YouTube Micro-Short comedy script (STRICTLY 8-12 SECONDS / 20-35 WORDS TOTAL).
+MICRO_SHORTS_PROMPT = """Write an ultra-viral, high-retention YouTube Micro-Short comedy script (STRICTLY 9-14 SECONDS / 22-38 WORDS TOTAL) engineered for 65%+ stayed-to-watch, likes, and shares.
 
 STORY / CONTENT TO RETELL:
 {content_text}
@@ -202,48 +202,52 @@ STORY / CONTENT TO RETELL:
 CONTENT TYPE: {content_type}
 
 ALGORITHMIC REQUIREMENTS:
-1. STRICTLY 3 SCENES — Hook (0-1.5s), Twist & Debate (4-6s), Payoff & Loop Bridge (2-4s).
-2. TOTAL WORD COUNT: 20 to 35 words MAXIMUM across the entire script (at 165 WPM = ~8-12 seconds).
-3. GRAMMATICAL LOOP: Scene 3 MUST end with an incomplete connector clause that flows seamlessly into Scene 1's hook.
-4. EMBEDDED DEBATE: Scene 2 MUST contain a quick polarized question to spark comment wars.
-5. TITLE: High curiosity, under 42 characters, never truncated.
-6. REPLAY BAIT: At 8-12 seconds, viewers who watch once will loop 2-3x before realizing it repeated — pushing Average Percentage Viewed past 200%.
+1. STRICTLY 3 SCENES — Hook (0-1.8s), Twist & Debate (4.5-7.5s), Payoff & Share/Loop Bridge (3-4.5s).
+2. TOTAL WORD COUNT: 22 to 38 words MAXIMUM across the entire script (at 175 WPM = ~9-13 seconds).
+3. PATTERN-INTERRUPT HOOK: Scene 1 MUST start mid-action or with a bold unexpected outcome under 6 words (`...so he legally towed his boss`, `...nobody noticed for 3 years`). NEVER start with a cheesy riddle question (`Why couldn't...`, `What do you call...`).
+4. DISTINCT VISUAL HOOK: `text_overlay` in Scene 1 MUST be 2-4 words that tease the payoff WITHOUT repeating Scene 1's spoken `text` (`HE DID WHAT?! 💀`, `INSTANT KARMA 🏆`, `WAIT UNTIL 0:07 👀`).
+5. CONCRETE `visual_keywords`: Every scene MUST include 2-3 physical, filmable English words for stock video search (e.g. `"angry man car"`, `"wedding guests laughing"`, `"office desk stressed"`). Never abstract prompt fluff!
+6. SHARE & LIKE TRIGGER: Scene 3's `text_overlay` MUST encourage liking or sharing (`Send to a friend 😂`, `👍 Worth it | 💬 Too far`, `Tag who does this 💀`).
+7. GRAMMATICAL LOOP: Scene 3 ends with an incomplete connector clause that flows seamlessly into Scene 1's hook.
 
 STRUCTURE (Output as JSON):
 {{
-    "title": "Ultra-catchy title under 42 chars (e.g. 'He Really Thought He Was Safe 💀')",
+    "title": "Ultra-catchy concrete title under 44 chars (e.g. 'He Towed His Bosses Car 💀')",
     "scenes": [
         {{
             "order": 1,
             "scene_type": "micro_hook",
             "title": "Scroll-Stopper Hook",
-            "text": "Instant mid-sentence shock hook. MAX 3-5 words (1-1.5 seconds). MUST start with '...' to imply missed context. No filler, no setup. (e.g. '...so he ate the EVIDENCE', '...and the dog just LEFT')",
+            "text": "Instant mid-sentence shock hook. MAX 3-6 words (1-1.8 seconds). MUST start with '...' to imply missed context. No filler, no setup. (e.g. '...so he ate the EVIDENCE', '...and the dog just LEFT')",
+            "visual_keywords": "2-3 physical nouns/actions for video search (e.g. 'shocked man kitchen')",
             "visual_prompt": "Cinematic vertical 9:16 video depicting the exact funny situation described in the hook, vibrant saturated comedy colors, rapid dynamic motion (NO generic blank shocked faces)",
             "visual_type": "video",
-            "text_overlay": "Story-specific premise hook under 6 words (e.g. 'He was NOT ready 💀', 'Bro thought he was slick 😭'). BANNED: 'Wait for it...', 'Watch what happens...'"
+            "text_overlay": "2-4 word curiosity teaser DIFFERENT from spoken text (e.g. 'HE DID WHAT?! 💀', 'BIG MISTAKE 😭'). BANNED: 'Wait for it...', 'Watch what happens...'"
         }},
         {{
             "order": 2,
             "scene_type": "micro_escalation",
             "title": "The Twist & Early Debate",
-            "text": "Rapid escalation of the funny situation + polarized debate question to spark comment wars. (12-20 words, 4-6 seconds)",
+            "text": "Rapid escalation of the funny situation + polarized debate question to spark comment wars. (13-22 words, 4.5-7 seconds)",
+            "visual_keywords": "2-3 physical nouns/actions matching the twist (e.g. 'angry boss office')",
             "visual_prompt": "Dynamic fast-paced funny situation B-roll video directly matching the comical twist, vertical 9:16 composition, energetic movement every 1.5s",
             "visual_type": "video",
-            "text_overlay": "Interactive debate/curiosity hook under 6 words (e.g. '1 or 2? Drop below 👇', 'Who is at fault? 💀', 'Would you do this? 😭'). BANNED: 'Wait for it...', 'Watch what happens...'"
+            "text_overlay": "Interactive debate/curiosity hook under 5 words (e.g. '1 or 2? Vote 👇', 'Who was wrong? 💀'). BANNED: 'Wait for it...', 'Watch what happens...'"
         }},
         {{
             "order": 3,
             "scene_type": "micro_payoff_loop",
             "title": "Payoff & Infinite Loop",
-            "text": "The hilarious punchline, ending with an incomplete phrase that grammatically leads into Scene 1. No goodbye, no subscribe. (5-10 words, 2-4 seconds)",
+            "text": "The hilarious punchline, ending with an incomplete phrase that grammatically leads into Scene 1. No goodbye, no subscribe. (6-10 words, 2.5-4 seconds)",
+            "visual_keywords": "2-3 physical nouns/actions matching the payoff (e.g. 'man laughing celebrating')",
             "visual_prompt": "Hilarious reaction reveal video directly matching the punchline, vertical 9:16, comical comedic timing visual",
             "visual_type": "video",
-            "text_overlay": "Engagement or brand watermark under 5 words (e.g. 'Tap ❤️ if you felt this', 'Stateside Smiles 😄')"
+            "text_overlay": "Like or share trigger under 5 words (e.g. 'Send to a friend 😂', '👍 = Worth it | 💬 = Too far')"
         }}
     ]
 }}
 
-TARGET: 20-35 words total across EXACTLY 3 scenes (8-12 seconds).
+TARGET: 22-38 words total across EXACTLY 3 scenes (9-13 seconds).
 CRITICAL: ONLY 3 SCENES. Hook -> Twist/Debate -> Payoff/Loop.
 visual_type: video (stock video footage for maximum engagement)
 
@@ -251,60 +255,64 @@ Respond with ONLY the JSON object, no markdown formatting."""
 
 
 # ═══════════════════════════════════════════════════════════════════════
-# Punchline / Observational Micro-Shorts Prompt (8-12 seconds / 18-32 words)
-# Tailored for quick setup-and-punchline jokes & relatable observations
+# Punchline / Observational Micro-Shorts Prompt (9-13 seconds / 20-34 words)
+# Tailored for relatable observations, showerthoughts & snappy comebacks
 # ═══════════════════════════════════════════════════════════════════════
 
-PUNCHLINE_SHORTS_PROMPT = """Write a snappy, high-retention 8-12 SECOND YouTube Micro-Short comedy script (STRICTLY 18-32 WORDS TOTAL) built for a quick setup-and-punchline delivery.
+PUNCHLINE_SHORTS_PROMPT = """Write a snappy, high-retention 9-13 SECOND YouTube Micro-Short comedy script (STRICTLY 20-34 WORDS TOTAL) built for high shares, likes, and loop replays.
 
-CONTENT / JOKE / OBSERVATION:
+CONTENT / OBSERVATION / JOKE:
 {content_text}
 
 CONTENT TYPE: {content_type}
 
 ALGORITHMIC REQUIREMENTS:
-1. STRICTLY 3 SCENES — Setup Hook (0-2.5s), Misdirection / Beat (2.5-5.5s), Punchline & Loop Bridge (3-4s).
-2. TOTAL WORD COUNT: 18 to 32 words MAXIMUM across the entire script (8-12 seconds total — triggers 150%+ replay retention).
-3. COMEDIC TIMING: Preserve the authentic setup and punchline of the joke/observation. Do NOT invent a fake AITA argument.
-4. GRAMMATICAL LOOP: Scene 3 ends with a punchy connector clause or callback that loops smoothly into Scene 1.
-5. ENGAGEMENT HOOK: Use a quick relatable reaction in Scene 3's text_overlay ("Rate 1-10 😂", "Did you guess it? 👇", "Too real 😭").
-6. TITLE: Must be a 100% COMPLETE sentence/question under 48 characters — NEVER end mid-phrase or on an unfinished adjective.
+1. STRICTLY 3 SCENES — Bold Hook (0-2.2s), Relatable Escalation (3-5.5s), Punchline & Share/Loop Bridge (3-4.5s).
+2. TOTAL WORD COUNT: 20 to 34 words MAXIMUM across the entire script (9-13 seconds total — triggers 150%+ replay retention).
+3. STOP THE SCROLL AT FRAME 0: NEVER open with corny riddle clichés (`Why couldn't...`, `What do you call...`). Frame it as a bold, relatable realization or unexpected setup (`...your brain actually refuses to admit this`, `...nobody warned me about this one`).
+4. DISTINCT `text_overlay`: Scene 1's overlay MUST tease the premise without duplicating spoken text (`WAIT—IS THIS TRUE?! 🤯`, `TOO REAL 💀`, `READ THIS TWICE 😭`).
+5. CONCRETE `visual_keywords`: Every scene MUST include 2-3 physical, filmable English words for stock video search (e.g. `"person staring mirror"`, `"friends laughing cafe"`, `"astronaut floating space"`).
+6. SHARE & LIKE TRIGGER: Scene 3's `text_overlay` MUST prompt a share or double-tap (`Send to someone 😂`, `Double tap if true 👍`, `Rate 1-10 💀`).
+7. TITLE: Must be a 100% COMPLETE sentence/question under 48 characters — NEVER end mid-phrase or on an unfinished adjective.
 
 STRUCTURE (Output as JSON):
 {{
-    "title": "Complete punchy title under 48 chars (e.g. 'Why Astronauts Hate Small Spaceships 😂')",
+    "title": "Complete punchy title under 48 chars (e.g. 'Once You Notice This You Cannot Unsee It 💀')",
     "scenes": [
         {{
             "order": 1,
             "scene_type": "micro_hook",
             "title": "The Setup Hook",
-            "text": "Deliver the immediate comedic setup in 5-9 words (e.g. 'Did you hear about the claustrophobic astronaut?' or '...once you notice this you cannot unsee it').",
+            "text": "Immediate bold relatable hook or comedic setup in 5-9 words starting mid-thought (e.g. '...once you realize this you cannot unsee it').",
+            "visual_keywords": "2-3 concrete filmable nouns/actions (e.g. 'surprised person phone')",
             "visual_prompt": "Vibrant bright comedy reaction visual directly showing the setup subject in colorful expressive 3D/cinematic style, vertical 9:16, high contrast",
             "visual_type": "video",
-            "text_overlay": "2-4 word visual scroll-stopper (e.g. 'WAIT FOR IT 💀' -> BANNED, use specific: 'HE SAID WHAT?! 💀', 'READ THIS TWICE 😭', '100% TRUE 💀')"
+            "text_overlay": "2-4 word visual scroll-stopper DIFFERENT from spoken text (e.g. 'WAIT—WHAT?! 🤯', '100% TRUE 💀'). BANNED: 'Wait for it...'"
         }},
         {{
             "order": 2,
             "scene_type": "micro_escalation",
-            "title": "The Beat / Misdirection",
-            "text": "Quick comedic build-up or relatable reaction raising anticipation before the punchline. (5-10 words, 2-3 seconds)",
+            "title": "The Twist / Misdirection",
+            "text": "Quick relatable twist or comedic build-up that makes the viewer pause and think. (7-12 words, 3-4.5 seconds)",
+            "visual_keywords": "2-3 concrete filmable nouns/actions (e.g. 'confused man thinking')",
             "visual_prompt": "Expressive humorous close-up visual building comedic tension matching the setup, bright saturated comedy colors, vertical 9:16, dynamic zoom",
             "visual_type": "video",
-            "text_overlay": "Short curiosity prompt under 5 words (e.g. 'Can you guess why? 🤔', 'Wait for the reason 😭')"
+            "text_overlay": "Short curiosity prompt under 5 words (e.g. 'Wait for the reason 🤔', 'Think about it 😭')"
         }},
         {{
             "order": 3,
             "scene_type": "micro_payoff_loop",
             "title": "Punchline & Loop",
-            "text": "Deliver the exact punchline cleanly, then add a brief loop bridge (e.g. 'He just needed a little space... and honestly...') (6-13 words, 3-4 seconds)",
+            "text": "Deliver the exact punchline or realization cleanly, ending with a brief loop bridge (e.g. '...and that is literally why...') (7-13 words, 3-4 seconds)",
+            "visual_keywords": "2-3 concrete filmable nouns/actions (e.g. 'person laughing mind blown')",
             "visual_prompt": "Burst-out laughing comedic payoff reaction visual matching the punchline, bright colorful lighting, vertical 9:16",
             "visual_type": "video",
-            "text_overlay": "Comment trigger under 5 words (e.g. 'Did you guess it? 👇', 'Rate this 1-10 😂')"
+            "text_overlay": "Share or like trigger under 5 words (e.g. 'Send to a friend 😂', 'Double tap if true 👍')"
         }}
     ]
 }}
 
-TARGET: 18-32 words total across EXACTLY 3 scenes (8-12 seconds).
+TARGET: 20-34 words total across EXACTLY 3 scenes (9-13 seconds).
 Respond with ONLY the JSON object, no markdown formatting."""
 
 

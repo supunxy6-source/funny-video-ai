@@ -61,20 +61,21 @@ from app.services.analysis.ranker import StoryRanker
 
 
 def test_micro_shorts_prompt_target():
-    print("Testing 8-12s micro shorts prompt...")
-    assert "8-12 SECONDS" in MICRO_SHORTS_PROMPT
-    assert "20-35 WORDS TOTAL" in MICRO_SHORTS_PROMPT
-    assert "Hook (0-1.5s)" in MICRO_SHORTS_PROMPT
-    assert "Twist & Debate (4-6s)" in MICRO_SHORTS_PROMPT
-    assert "Payoff & Loop Bridge (2-4s)" in MICRO_SHORTS_PROMPT
-    print("  ✅ Prompt specifically targets 8-12 seconds and 20-35 words")
+    print("Testing 9-14s micro shorts prompt...")
+    assert "9-14 SECONDS" in MICRO_SHORTS_PROMPT
+    assert "22-38 WORDS TOTAL" in MICRO_SHORTS_PROMPT
+    assert "Hook (0-1.8s)" in MICRO_SHORTS_PROMPT
+    assert "Twist & Debate (4.5-7.5s)" in MICRO_SHORTS_PROMPT
+    assert "Payoff & Share/Loop Bridge (3-4.5s)" in MICRO_SHORTS_PROMPT
+    assert "visual_keywords" in MICRO_SHORTS_PROMPT
+    print("  ✅ Prompt specifically targets 9-14 seconds, 22-38 words, and visual_keywords")
 
 
 def test_hook_frame_config():
     print("\nTesting hook frame overlay config...")
     assert HOOK_FRAME_CONFIG["font_size"] >= 70
     assert HOOK_FRAME_CONFIG["start_time"] == 0.0
-    assert HOOK_FRAME_CONFIG["duration"] <= 1.5
+    assert HOOK_FRAME_CONFIG["duration"] <= 2.0
     print(f"  ✅ Hook frame config is set for frame 0 scroll-stopping: font_size={HOOK_FRAME_CONFIG['font_size']}, start_time={HOOK_FRAME_CONFIG['start_time']}")
 
 

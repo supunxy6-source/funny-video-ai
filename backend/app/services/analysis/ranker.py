@@ -298,18 +298,30 @@ class StoryRanker:
         if any(re.search(r'\d', a.get("headline", "")) for a in articles):
             score += 0.05
 
-        # Setup-and-punchline / observational comedy boost (proven top performers)
+        # Setup-and-punchline / observational comedy boost & pun riddle penalty
         if content_mode == "entertainment":
-            if "?" in top_headline:
-                score += 0.08  # Question setups drive curiosity & completion
+            hl_lower = top_headline.lower()
+            # Penalize cliché kid pun riddles that yield low stayed-to-watch & 0 shares
+            if any(p in hl_lower for p in (
+                "why couldn't", "why couldnt", "what do you call",
+                "walks into a bar", "knock knock", "why did the chicken",
+            )):
+                score -= 0.25
+            elif "?" in top_headline:
+                score += 0.08  # Debate / curiosity questions drive engagement
+
             for a in articles:
                 kw_str = a.get("keywords") or ""
-                if isinstance(kw_str, str) and (
-                    '"content_type": "joke"' in kw_str
-                    or '"content_type": "observational"' in kw_str
-                ):
-                    score += 0.12
-                    break
+                if isinstance(kw_str, str):
+                    if '"content_type": "observational"' in kw_str:
+                        score += 0.16
+                        break
+                    elif '"content_type": "story"' in kw_str:
+                        score += 0.10
+                        break
+                    elif '"content_type": "joke"' in kw_str:
+                        score -= 0.05
+                        break
 
         return min(max(score, 0.0), 1.0)
 
