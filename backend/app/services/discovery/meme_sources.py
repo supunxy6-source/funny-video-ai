@@ -66,7 +66,7 @@ async def fetch_meme_templates(limit: int = 20) -> list[dict]:
                     "width": meme.get("width", 0),
                     "height": meme.get("height", 0),
                     "box_count": meme.get("box_count", 2),
-                    "virality_score": 100 - memes.index(meme),  # Top memes = higher score
+                    "virality_score": max(15, 65 - memes.index(meme)),  # Lower priority than facts & tech humor
                     "category": "meme_template",
                     "selftext": "",
                 })
@@ -85,13 +85,13 @@ async def fetch_meme_templates(limit: int = 20) -> list[dict]:
 
 JOKEAPI_URL = "https://v2.jokeapi.dev/joke"
 
-# Safe joke categories (exclude corny holiday riddles & dark/nsfw)
-JOKE_CATEGORIES = ["Misc", "Pun", "Programming"]
+# Prioritize Programming jokes (proven top performer) + selective Misc
+JOKE_CATEGORIES = ["Programming", "Misc"]
 
 
 async def fetch_jokes(count: int = 10) -> list[dict]:
     """
-    Fetch jokes from JokeAPI.
+    Fetch jokes from JokeAPI, prioritizing Programming humor.
 
     Supports both single-line and two-part (setup/delivery) jokes.
     Filters out NSFW, religious, political, racist, sexist content.
@@ -103,52 +103,60 @@ async def fetch_jokes(count: int = 10) -> list[dict]:
             timeout=REQUEST_TIMEOUT,
             headers={"User-Agent": USER_AGENT},
         ) as client:
-            # Fetch multiple jokes
-            categories = ",".join(JOKE_CATEGORIES)
-            url = (
-                f"{JOKEAPI_URL}/{categories}"
-                f"?blacklistFlags=nsfw,religious,political,racist,sexist"
-                f"&amount={min(count, 10)}"  # Max 10 per request
-                f"&type=twopart,single"
-            )
+            # Fetch Programming jokes first (70% of quota), then Misc (30%)
+            prog_count = max(1, min(10, round(count * 0.7)))
+            misc_count = max(0, min(10, count - prog_count))
+            batches = [("Programming", prog_count)]
+            if misc_count > 0:
+                batches.append(("Misc", misc_count))
 
-            resp = await client.get(url)
-            if resp.status_code != 200:
-                logger.warning(f"JokeAPI returned {resp.status_code}")
-                return []
+            for cat, batch_amount in batches:
+                url = (
+                    f"{JOKEAPI_URL}/{cat}"
+                    f"?blacklistFlags=nsfw,religious,political,racist,sexist"
+                    f"&amount={batch_amount}"
+                    f"&type=twopart,single"
+                )
 
-            data = resp.json()
-
-            # Handle single joke vs multiple
-            jokes = data.get("jokes", [data]) if "jokes" in data else [data]
-
-            for i, joke in enumerate(jokes):
-                if joke.get("error"):
+                resp = await client.get(url)
+                if resp.status_code != 200:
+                    logger.warning(f"JokeAPI ({cat}) returned {resp.status_code}")
                     continue
 
-                joke_type = joke.get("type", "single")
-                if joke_type == "twopart":
-                    text = f"{joke.get('setup', '')}\n\n{joke.get('delivery', '')}"
-                    title = joke.get("setup", "")[:80]
-                else:
-                    text = joke.get("joke", "")
-                    title = text[:80]
+                data = resp.json()
+                jokes = data.get("jokes", [data]) if "jokes" in data else [data]
 
-                if not text.strip():
-                    continue
+                for i, joke in enumerate(jokes):
+                    if joke.get("error"):
+                        continue
 
-                results.append({
-                    "id": f"joke_{joke.get('id', i)}",
-                    "source": "jokeapi",
-                    "title": title,
-                    "selftext": text,
-                    "content_type": "joke",
-                    "joke_type": joke_type,
-                    "joke_category": joke.get("category", "Misc"),
-                    "image_url": None,
-                    "virality_score": 250 + random.randint(0, 175),
-                    "category": "joke",
-                })
+                    joke_type = joke.get("type", "single")
+                    if joke_type == "twopart":
+                        text = f"{joke.get('setup', '')}\n\n{joke.get('delivery', '')}"
+                        title = joke.get("setup", "")[:80]
+                    else:
+                        text = joke.get("joke", "")
+                        title = text[:80]
+
+                    if not text.strip():
+                        continue
+
+                    joke_cat = joke.get("category", cat)
+                    is_prog = joke_cat.lower() == "programming"
+                    v_score = (340 + random.randint(0, 120)) if is_prog else (160 + random.randint(0, 80))
+
+                    results.append({
+                        "id": f"joke_{joke.get('id', i)}",
+                        "source": "jokeapi",
+                        "title": title,
+                        "selftext": text,
+                        "content_type": "joke",
+                        "joke_type": joke_type,
+                        "joke_category": joke_cat,
+                        "image_url": None,
+                        "virality_score": v_score,
+                        "category": "joke",
+                    })
 
             logger.info(f"😆 JokeAPI: Fetched {len(results)} jokes")
 
@@ -195,7 +203,7 @@ async def fetch_funny_facts(count: int = 10) -> list[dict]:
                         "selftext": text,
                         "content_type": "fact",
                         "image_url": None,
-                        "virality_score": 30 + random.randint(0, 40),
+                        "virality_score": 360 + random.randint(0, 120),  # Top view driver on channel
                         "category": "fun_fact",
                         "source_url": fact.get("source_url", ""),
                     })
@@ -281,27 +289,30 @@ async def fetch_on_this_day(limit: int = 10) -> list[dict]:
 # ═══════════════════════════════════════════════════════════════════════
 
 async def fetch_all_comedy_sources(
-    jokes_count: int = 10,
-    facts_count: int = 5,
-    memes_count: int = 15,
-    otd_count: int = 5,
+    jokes_count: int = 12,
+    facts_count: int = 15,
+    memes_count: int = 5,
+    otd_count: int = 0,
 ) -> list[dict]:
     """
     Fetch content from ALL free comedy sources concurrently.
 
     Returns a combined, deduplicated, sorted list of comedy content.
     """
-    # Fetch all sources concurrently
-    results = await asyncio.gather(
+    # Fetch active sources concurrently (skip On This Day when otd_count <= 0)
+    tasks = [
         fetch_meme_templates(limit=memes_count),
         fetch_jokes(count=jokes_count),
         fetch_funny_facts(count=facts_count),
-        fetch_on_this_day(limit=otd_count),
-        return_exceptions=True,
-    )
+    ]
+    source_names = ["Imgflip", "JokeAPI", "Facts"]
+    if otd_count > 0:
+        tasks.append(fetch_on_this_day(limit=otd_count))
+        source_names.append("Wikipedia")
+
+    results = await asyncio.gather(*tasks, return_exceptions=True)
 
     all_content = []
-    source_names = ["Imgflip", "JokeAPI", "Facts", "Wikipedia"]
 
     for i, result in enumerate(results):
         if isinstance(result, Exception):

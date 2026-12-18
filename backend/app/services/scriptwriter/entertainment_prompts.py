@@ -77,6 +77,30 @@ SERIES_THEMES = {
         "hashtag": "#DadJokeDangerZone",
         "tags": ["dad jokes", "best jokes", "funny jokes", "dad joke danger zone"],
     },
+    "mind_blowing_facts": {
+        "name": "Wait... Is That True?!",
+        "emoji": "🤯",
+        "weight": 1.70,  # #1 views driver on channel (surprising, punchy facts)
+        "subreddits": ["uselessfacts", "todayilearned", "interestingasfuck", "funfacts", "damnthatsinteresting", "fact"],
+        "hook_templates": [
+            "...wait, nobody told me this is actually true 🤯",
+            "...once you learn this fact you cannot forget it 🤯",
+        ],
+        "hashtag": "#MindBlowingFacts",
+        "tags": ["fun facts", "mind blowing facts", "did you know", "amazing facts", "random facts"],
+    },
+    "tech_programmer_humor": {
+        "name": "Dev Life Unfiltered",
+        "emoji": "💻",
+        "weight": 1.65,  # #2 views driver on channel (programmer & tech jokes)
+        "subreddits": ["programmerhumor", "programminghumor", "codinghumor", "programming"],
+        "hook_templates": [
+            "...every developer felt this in their soul 💀",
+            "...debugging at 2am really be like this 😭",
+        ],
+        "hashtag": "#ProgrammerHumor",
+        "tags": ["programmer humor", "coding jokes", "developer memes", "tech humor", "programming"],
+    },
     "observational_oddities": {
         "name": "Wait... What?!",
         "emoji": "🤯",

@@ -237,13 +237,13 @@ async def run_entertainment_discovery() -> list[dict]:
     except Exception as e:
         logger.warning(f"Reddit discovery failed: {e}")
 
-    # 2. Meme templates, jokes, facts, history (supplementary)
+    # 2. Surprising facts & programmer/tech jokes (top view drivers), minimal meme templates
     try:
         comedy_content = await fetch_all_comedy_sources(
-            jokes_count=10,
-            facts_count=5,
-            memes_count=15,
-            otd_count=5,
+            jokes_count=12,
+            facts_count=15,
+            memes_count=5,
+            otd_count=0,
         )
         all_content.extend(comedy_content)
         logger.info(f"🎭 Comedy sources: {len(comedy_content)} items")
@@ -357,6 +357,7 @@ async def run_entertainment_discovery() -> list[dict]:
                     keywords=json.dumps({
                         "source": item.get("source", ""),
                         "content_type": item.get("content_type", ""),
+                        "joke_category": item.get("joke_category", ""),
                         "virality_score": item.get("virality_score", 0),
                         "subreddit": item.get("subreddit", ""),
                     }),

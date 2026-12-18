@@ -263,10 +263,77 @@ def test_subscriber_overlay_safe_zone_and_kinetic_captions():
     print("  ✅ All 14 words rendered across 5 kinetic chunks + Frame-0 hook + Safe-zone Subscribe CTA")
 
 
+def test_facts_and_programmer_humor_prioritization():
+    print("\nTesting surprising facts & programmer humor prioritization...")
+    ranker = StoryRanker()
+    trust_map = {1: 1.0}
+
+    fact_cluster = ranker.score_cluster(
+        1,
+        [{
+            "source_id": 1,
+            "headline": "A jellyfish is 95% water",
+            "summary": "A jellyfish is 95% water.",
+            "category": "fun_fact",
+            "keywords": json.dumps({"source": "uselessfacts", "content_type": "fact"}),
+        }],
+        trust_map,
+    )
+    prog_cluster = ranker.score_cluster(
+        2,
+        [{
+            "source_id": 1,
+            "headline": "Why do programmers prefer using the dark mode?",
+            "summary": "Because light attracts bugs.",
+            "category": "joke",
+            "keywords": json.dumps({"source": "jokeapi", "content_type": "joke", "joke_category": "Programming"}),
+        }],
+        trust_map,
+    )
+    otd_cluster = ranker.score_cluster(
+        3,
+        [{
+            "source_id": 1,
+            "headline": "On this day in 2017: ISIL is defeated in Iraq",
+            "summary": "Historical event.",
+            "category": "on_this_day",
+            "keywords": json.dumps({"source": "wikipedia", "content_type": "historical_fact"}),
+        }],
+        trust_map,
+    )
+    pun_cluster = ranker.score_cluster(
+        4,
+        [{
+            "source_id": 1,
+            "headline": "Two C strings walk into a bar",
+            "summary": "Bar joke.",
+            "category": "joke",
+            "keywords": json.dumps({"source": "jokeapi", "content_type": "joke", "joke_category": "Misc"}),
+        }],
+        trust_map,
+    )
+
+    assert fact_cluster["total_score"] > otd_cluster["total_score"]
+    assert prog_cluster["total_score"] > pun_cluster["total_score"]
+    assert fact_cluster["scores"]["series_weight"] >= 1.65
+    assert prog_cluster["scores"]["series_weight"] >= 1.60
+
+    fact_series = get_series_for_subreddit("uselessfacts")
+    prog_series = get_series_for_subreddit("programmerhumor")
+    assert fact_series["hashtag"] == "#MindBlowingFacts"
+    assert prog_series["hashtag"] == "#ProgrammerHumor"
+
+    fact_v = _calculate_rss_virality("A jellyfish is 95% water", "Mind-blowing fact", "todayilearned")
+    pun_v = _calculate_rss_virality("What do you call a fake noodle?", "An impasta", "dadjokes")
+    assert fact_v["virality_score"] > pun_v["virality_score"]
+    print("  ✅ Surprising facts & programmer humor outrank historical trivia & pun riddles")
+
+
 if __name__ == "__main__":
     test_comedy_image_and_thumbnail_rendering()
     test_title_completeness_and_prompts()
     test_punchline_and_observational_discovery_and_ranking()
     test_concrete_search_terms_and_audio_designer()
     test_subscriber_overlay_safe_zone_and_kinetic_captions()
+    test_facts_and_programmer_humor_prioritization()
     print("\n🎉 ALL VIEWS, CTR & SUBSCRIBER OPTIMIZATION TESTS PASSED!")

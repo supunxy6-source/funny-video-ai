@@ -26,8 +26,8 @@ logger = logging.getLogger(__name__)
 # Default comedy & narrative subreddits to scrape
 # Prioritize high-stay, high-share observational oddities & real-life karma stories over corny puns.
 DEFAULT_SUBREDDITS = [
-    # Tier 1: Highest stay-to-watch & share potential (relatable observational & witty moments)
-    "Showerthoughts", "clevercomebacks", "BrandNewSentence", "facepalm",
+    # Tier 1: Top-performing views drivers (surprising facts, programmer/tech humor & observational oddities)
+    "todayilearned", "ProgrammerHumor", "Showerthoughts", "clevercomebacks", "BrandNewSentence", "facepalm",
     # Tier 2: High-retention conflict / instant-karma storytelling
     "pettyrevenge", "ProRevenge", "MaliciousCompliance", "AmItheAsshole",
     "tifu", "IDontWorkHereLady", "ChoosingBeggars",
@@ -46,6 +46,14 @@ STORY_SUBREDDITS = {
 # High-share observational / witty subreddits (top stayed-to-watch & share drivers)
 OBSERVATIONAL_SUBREDDITS = {
     "showerthoughts", "clevercomebacks", "brandnewsentence", "facepalm", "mildlyinfuriating",
+}
+
+# Surprising facts & tech/programmer humor subreddits (proven top view drivers)
+FACT_SUBREDDITS = {
+    "todayilearned", "interestingasfuck", "funfacts", "damnthatsinteresting",
+}
+TECH_HUMOR_SUBREDDITS = {
+    "programmerhumor", "programminghumor", "codinghumor",
 }
 
 # Classic setup-punchline joke subs (kept selective, lower weight than observational/karma)
@@ -217,13 +225,25 @@ def _calculate_rss_virality(title: str, body: str, subreddit: str) -> dict:
     elif body_len > 150:
         base_score += 50
 
-    # Observational / relatable oddities & karma stories perform highest in stayed-to-watch & shares
-    if subreddit in OBSERVATIONAL_SUBREDDITS:
-        base_score += 260
-    elif subreddit in STORY_SUBREDDITS:
+    # Observational / facts / tech humor & karma stories perform highest in views & shares
+    sub_lower = (subreddit or "").lower()
+    if sub_lower in FACT_SUBREDDITS:
+        base_score += 320
+    elif sub_lower in TECH_HUMOR_SUBREDDITS:
+        base_score += 300
+    elif sub_lower in OBSERVATIONAL_SUBREDDITS:
+        base_score += 280
+    elif sub_lower in STORY_SUBREDDITS:
         base_score += 200
-    elif subreddit in PUNCHLINE_SUBREDDITS:
-        base_score += 90
+    elif sub_lower in PUNCHLINE_SUBREDDITS:
+        base_score += 20
+
+    # Penalize cliché kid pun riddles that underperform in stayed-to-watch & views
+    if any(p in title_lower for p in (
+        "why couldn't", "why couldnt", "what do you call",
+        "walks into a bar", "knock knock", "why did the chicken",
+    )):
+        base_score -= 150
 
     # Exclamation / emotional punctuation boost
     if "!" in title:
@@ -254,8 +274,8 @@ class RedditScraper:
         if configured:
             subs = [s.strip() for s in configured.split(",") if s.strip()]
             existing_lower = {s.lower() for s in subs}
-            # Ensure high-shareability observational & witty subs are always included
-            for core_sub in ("Showerthoughts", "clevercomebacks", "BrandNewSentence"):
+            # Ensure top-performing facts, tech humor & observational subs are always included
+            for core_sub in ("todayilearned", "ProgrammerHumor", "Showerthoughts", "clevercomebacks", "BrandNewSentence"):
                 if core_sub.lower() not in existing_lower:
                     subs.append(core_sub)
                     existing_lower.add(core_sub.lower())

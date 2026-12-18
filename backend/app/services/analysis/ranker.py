@@ -66,15 +66,19 @@ COMEDY_VIRAL_KEYWORDS = {
         "caught on camera", "gone wrong", "unexpected", "epic fail",
         "impossible", "genius", "chaos", "worst mistake", "unbelievable",
         "did you hear", "one of these", "plot twist", "what do you call",
+        "programmer", "developer", "debugging", "dark mode", "software",
     ],
     "tier2": [
         "meme", "relatable", "funny", "cat", "dog", "prank", "joke",
         "crying laughing", "wild", "crazy", "insane", "awkward", "clueless",
         "wife", "husband", "toddler", "kid", "neighbor", "boss", "why do",
+        "coding", "python", "javascript", "server", "database", "algorithm",
+        "only", "introduced", "invented", "percent", "%", "every",
     ],
     "tier3": [
         "secret", "hack", "trick", "watch till end", "who did this",
         "what happened", "actually", "why", "how", "shower",
+        "bug", "code", "terminal", "spelled", "maximum", "key of",
     ],
 }
 
@@ -193,14 +197,30 @@ class StoryRanker:
                                 subreddits_found.add(sub.lower())
                             src = kw_data.get("source", "").lower()
                             ctype = kw_data.get("content_type", "").lower()
-                            if src == "jokeapi" or ctype == "joke":
+                            jcat = kw_data.get("joke_category", "").lower()
+                            if src == "uselessfacts" or ctype == "fact":
+                                subreddits_found.add("uselessfacts")
+                            elif jcat == "programming" or any(
+                                t in (a.get("headline") or "").lower()
+                                for t in ("programmer", "developer", "debugging", "coding", "dark mode", "assembly")
+                            ):
+                                subreddits_found.add("programmerhumor")
+                            elif src == "jokeapi" or ctype == "joke":
                                 subreddits_found.add("jokeapi")
                             elif ctype == "observational":
                                 subreddits_found.add("showerthoughts")
                         except Exception:
                             pass
-                    if a.get("category", "").lower() == "joke":
-                        subreddits_found.add("jokeapi")
+                    if a.get("category", "").lower() == "fun_fact":
+                        subreddits_found.add("uselessfacts")
+                    elif a.get("category", "").lower() == "joke":
+                        if any(
+                            t in (a.get("headline") or "").lower()
+                            for t in ("programmer", "developer", "debugging", "coding", "dark mode", "assembly")
+                        ):
+                            subreddits_found.add("programmerhumor")
+                        else:
+                            subreddits_found.add("jokeapi")
                     url_str = a.get("url") or ""
                     sub_match = re.search(r'/r/([^/]+)', url_str, re.IGNORECASE)
                     if sub_match:
@@ -313,11 +333,25 @@ class StoryRanker:
             for a in articles:
                 kw_str = a.get("keywords") or ""
                 if isinstance(kw_str, str):
-                    if '"content_type": "observational"' in kw_str:
+                    if '"content_type": "fact"' in kw_str or '"source": "uselessfacts"' in kw_str:
+                        score += 0.20
+                        break
+                    elif '"joke_category": "Programming"' in kw_str or any(
+                        t in hl_lower for t in ("programmer", "developer", "debugging", "coding", "dark mode", "assembly")
+                    ):
+                        score += 0.18
+                        break
+                    elif '"content_type": "observational"' in kw_str:
                         score += 0.16
                         break
                     elif '"content_type": "story"' in kw_str:
                         score += 0.10
+                        break
+                    elif '"content_type": "historical_fact"' in kw_str:
+                        score -= 0.25
+                        break
+                    elif '"content_type": "meme_template"' in kw_str:
+                        score -= 0.10
                         break
                     elif '"content_type": "joke"' in kw_str:
                         score -= 0.05
